@@ -36,8 +36,6 @@ export default function NewSale() {
   const [cart, setCart] = useState([]);
   const [saving, setSaving] = useState(false);
   const [customer, setCustomer] = useState({ name: '', phone: '', address: '' });
-  const [discount, setDiscount] = useState('');
-  const [paidInput, setPaidInput] = useState('');
   const [note, setNote] = useState('');
   const [showCustomer, setShowCustomer] = useState(false);
 
@@ -73,12 +71,7 @@ export default function NewSale() {
   }, [products, search, category]);
 
   const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
-  const discountValue = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
-  const total = Math.max(subtotal - discountValue, 0);
-  const paidValue = paidInput === '' ? total : Math.max(Number(paidInput) || 0, 0);
-  const effectivePaid = Math.min(paidValue, total);
-  const due = Math.max(total - effectivePaid, 0);
-  const change = Math.max(paidValue - total, 0);
+  const total = Math.max(subtotal, 0);
 
   const addToCart = (product) => {
     if (product.stockQty <= 0) {
@@ -154,8 +147,7 @@ export default function NewSale() {
           unitPrice: item.unitPrice,
         })),
         customer,
-        discount: discountValue,
-        paidAmount: effectivePaid,
+        paidAmount: total,
         paymentMethod: 'cash',
         note,
         date: new Date().toISOString(),
@@ -527,18 +519,6 @@ export default function NewSale() {
                 <span className="text-slate-500">{t('sales.subtotal')}</span>
                 <span className="font-semibold text-slate-800">{formatMoney(subtotal)}</span>
               </div>
-              <div className="flex items-center justify-between py-1">
-                <span className="text-slate-500">{t('sales.discount')}</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className="w-24 rounded-lg border border-slate-200 px-2 py-1 text-right text-xs font-semibold outline-none focus:border-brand-500"
-                  value={discount}
-                  onChange={(e) => setDiscount(e.target.value)}
-                  placeholder="0"
-                />
-              </div>
               <div className="mt-1 flex items-center justify-between border-t border-dashed border-slate-200 pt-2">
                 <span className="font-semibold text-slate-700">{t('sales.grandTotal')}</span>
                 <span className="text-xl font-extrabold text-brand-700">{formatMoney(total)}</span>
@@ -546,36 +526,11 @@ export default function NewSale() {
             </div>
 
             <div className="border-t border-slate-100 px-4 py-3">
-              <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs">
+              <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs">
                 <span className="text-slate-500">{t('sales.paymentMethod')}</span>
                 <span className="font-semibold text-slate-700">{paymentLabel('cash')}</span>
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <div>
-                  <label className="label">{t('sales.amountReceived')}</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    className="input py-2 text-sm font-semibold"
-                    value={paidInput}
-                    onChange={(e) => setPaidInput(e.target.value)}
-                    placeholder={total.toString()}
-                  />
-                </div>
-                <div>
-                  <label className="label">{t('sales.dueAmount')}</label>
-                  <div className={`input flex items-center py-2 text-sm font-bold ${due > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                    {formatMoney(due)}
-                  </div>
-                </div>
-              </div>
-              {change > 0 && (
-                <p className="mt-1.5 text-right text-[11px] font-semibold text-amber-600">
-                  {t('sales.changeDue')}: {formatMoney(change)}
-                </p>
-              )}
               <input
                 className="input mt-2 py-2 text-xs"
                 placeholder={t('common.note')}
@@ -591,7 +546,7 @@ export default function NewSale() {
               </button>
               <p className="mt-2 flex items-center justify-center gap-1 text-[10px] text-slate-400">
                 <Wallet className="h-3 w-3" />
-                {t('sales.stockAvailable')} • {t('sales.paidAmount')} {formatMoney(effectivePaid)}
+                {t('sales.paymentMethod')}: {paymentLabel('cash')} • {formatMoney(total)}
               </p>
             </div>
           </form>
