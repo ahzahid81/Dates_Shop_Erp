@@ -32,7 +32,7 @@ export default function NewSale() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
-  const [view, setView] = useState('grid');
+  const [view, setView] = useState('table');
   const [cart, setCart] = useState([]);
   const [saving, setSaving] = useState(false);
   const [customer, setCustomer] = useState({ name: '', phone: '', address: '' });
@@ -297,7 +297,7 @@ export default function NewSale() {
                     <tr>
                       <th>{t('common.product')}</th>
                       <th>{t('common.category')}</th>
-                      <th className="text-right">{t('stock.unitCost')}</th>
+                      <th className="text-right">{t('common.price')}</th>
                       <th className="text-right">{t('common.stock')}</th>
                       <th className="text-right">{t('common.actions')}</th>
                     </tr>
