@@ -3,7 +3,9 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Banknote,
+  Edit3,
   Plus,
+  Trash2,
   Wallet,
 } from 'lucide-react';
 import {
@@ -17,6 +19,7 @@ import {
 } from 'recharts';
 import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { formatDateTime, formatMoney, todayInput } from '../lib/format';
 import PageHeader from '../components/PageHeader';
@@ -24,6 +27,7 @@ import PrintHeader from '../components/PrintHeader';
 import StatCard from '../components/StatCard';
 import Modal from '../components/Modal';
 import Pagination from '../components/Pagination';
+import ConfirmDialog from '../components/ConfirmDialog';
 import ChartTooltip from '../components/ChartTooltip';
 import { EmptyState, PageLoader } from '../components/States';
 
@@ -43,6 +47,7 @@ const sourceLabel = {
 
 export default function Cash() {
   const { t } = useI18n();
+  const { isAdmin } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -54,6 +59,8 @@ export default function Cash() {
     date: todayInput(),
     saving: false,
   });
+  const [editModal, setEditModal] = useState({ open: false, tx: null, saving: false, form: null });
+  const [deleteModal, setDeleteModal] = useState({ open: false, tx: null, loading: false });
 
   const load = async () => {
     setLoading(true);
@@ -87,6 +94,58 @@ export default function Cash() {
     } catch (error) {
       toast.error(getErrorMessage(error));
       setModal((prev) => ({ ...prev, saving: false }));
+    }
+  };
+
+  const openEdit = (tx) => {
+    const d = tx.date ? new Date(tx.date) : new Date();
+    const offset = d.getTimezoneOffset();
+    setEditModal({
+      open: true,
+      tx,
+      saving: false,
+      form: {
+        type: tx.type,
+        amount: String(tx.amount ?? ''),
+        description: tx.description || '',
+        date: new Date(d.getTime() - offset * 60000).toISOString().slice(0, 10),
+      },
+    });
+  };
+
+  const setEditField = (key) => (event) =>
+    setEditModal((prev) => ({ ...prev, form: { ...prev.form, [key]: event.target.value } }));
+
+  const handleEdit = async (event) => {
+    event.preventDefault();
+    if (!editModal.tx) return;
+    setEditModal((prev) => ({ ...prev, saving: true }));
+    try {
+      await api.put(`/summary/cash/adjustment/${editModal.tx._id}`, {
+        type: editModal.form.type,
+        amount: Number(editModal.form.amount),
+        description: editModal.form.description,
+        date: editModal.form.date ? new Date(`${editModal.form.date}T12:00:00`).toISOString() : undefined,
+      });
+      toast.success('Adjustment updated');
+      setEditModal({ open: false, tx: null, saving: false, form: null });
+      load();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setEditModal((prev) => ({ ...prev, saving: false }));
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleteModal((prev) => ({ ...prev, loading: true }));
+    try {
+      await api.delete(`/summary/cash/adjustment/${deleteModal.tx._id}`);
+      toast.success('Adjustment deleted');
+      setDeleteModal({ open: false, tx: null, loading: false });
+      load();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setDeleteModal((prev) => ({ ...prev, loading: false }));
     }
   };
 
@@ -187,6 +246,7 @@ export default function Cash() {
                     <th>{t('common.employee')}</th>
                     <th className="text-right">{t('common.amount')}</th>
                     <th className="text-right">{t('common.status')}</th>
+                    {isAdmin && <th className="no-print text-right">{t('common.actions')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -208,6 +268,32 @@ export default function Cash() {
                           {tx.type === 'in' ? t('statements.in') : t('statements.out')}
                         </span>
                       </td>
+                      {isAdmin && (
+                        <td className="no-print text-right">
+                          {tx.source === 'adjustment' ? (
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                onClick={() => openEdit(tx)}
+                                title={t('common.edit')}
+                              >
+                                <Edit3 className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn text-rose-500 hover:bg-rose-50 hover:text-rose-600"
+                                onClick={() => setDeleteModal({ open: true, tx, loading: false })}
+                                title={t('common.delete')}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-300">-</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -215,17 +301,35 @@ export default function Cash() {
             </div>
             <div className="divide-y divide-slate-100 md:hidden">
               {data.transactions.map((tx) => (
-                <div key={tx._id} className="flex items-center justify-between gap-3 p-4">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-800">{tx.description}</p>
-                    <p className="text-[11px] text-slate-400">
-                      {formatDateTime(tx.date)} • {tx.employee?.name}
+                <div key={tx._id} className="p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-800">{tx.description}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {formatDateTime(tx.date)} • {tx.employee?.name}
+                      </p>
+                    </div>
+                    <p className={`shrink-0 text-sm font-bold ${tx.type === 'in' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {tx.type === 'in' ? '+' : '-'}
+                      {formatMoney(tx.amount)}
                     </p>
                   </div>
-                  <p className={`shrink-0 text-sm font-bold ${tx.type === 'in' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                    {tx.type === 'in' ? '+' : '-'}
-                    {formatMoney(tx.amount)}
-                  </p>
+                  {isAdmin && tx.source === 'adjustment' && (
+                    <div className="mt-2 flex justify-end gap-2">
+                      <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(tx)}>
+                        <Edit3 className="h-3.5 w-3.5" />
+                        {t('common.edit')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-danger btn-sm"
+                        onClick={() => setDeleteModal({ open: true, tx, loading: false })}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {t('common.delete')}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -308,6 +412,81 @@ export default function Cash() {
           </div>
         </div>
       </Modal>
+
+      <Modal
+        open={editModal.open}
+        onClose={() => setEditModal({ open: false, tx: null, saving: false, form: null })}
+        title="Edit Cash Adjustment"
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setEditModal({ open: false, tx: null, saving: false, form: null })}
+            >
+              {t('common.cancel')}
+            </button>
+            <button type="submit" form="cash-edit-form" className="btn-primary" disabled={editModal.saving}>
+              {editModal.saving ? t('common.saving') : t('common.save')}
+            </button>
+          </div>
+        }
+      >
+        {editModal.form && (
+          <form id="cash-edit-form" onSubmit={handleEdit} className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { value: 'in', label: t('cash.cashIn'), icon: ArrowDownLeft },
+                { value: 'out', label: t('cash.cashOut'), icon: ArrowUpRight },
+              ].map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setEditModal((prev) => ({ ...prev, form: { ...prev.form, type: option.value } }))}
+                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition ${
+                    editModal.form.type === option.value
+                      ? 'border-brand-600 bg-brand-50 text-brand-700'
+                      : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <option.icon className="h-4 w-4" />
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <div>
+              <label className="label">{t('common.amount')}</label>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                className="input"
+                value={editModal.form.amount}
+                onChange={setEditField('amount')}
+                required
+              />
+            </div>
+            <div>
+              <label className="label">{t('cash.description')}</label>
+              <input className="input" value={editModal.form.description} onChange={setEditField('description')} />
+            </div>
+            <div>
+              <label className="label">{t('common.date')}</label>
+              <input type="date" className="input" value={editModal.form.date} onChange={setEditField('date')} />
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={deleteModal.open}
+        onClose={() => setDeleteModal({ open: false, tx: null, loading: false })}
+        onConfirm={handleDelete}
+        loading={deleteModal.loading}
+        title={t('common.delete')}
+        message="Delete this manual cash adjustment? The cash balance will be updated."
+      />
     </div>
   );
 }

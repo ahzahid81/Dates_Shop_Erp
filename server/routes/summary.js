@@ -1,11 +1,13 @@
 const express = require('express');
-const { body } = require('express-validator');
+const { body, param } = require('express-validator');
 const {
   dailySummary,
   monthlySummary,
   dashboard,
   cashSummary,
   addCashAdjustment,
+  updateCashAdjustment,
+  deleteCashAdjustment,
   profitReport,
   getStatement,
 } = require('../controllers/summaryController');
@@ -28,5 +30,14 @@ router.post(
   validate,
   addCashAdjustment
 );
+router.put(
+  '/cash/adjustment/:id',
+  param('id').isMongoId(),
+  body('type').optional().isIn(['in', 'out']).withMessage('Invalid adjustment type'),
+  body('amount').optional().isFloat({ gt: 0 }).withMessage('Amount must be greater than zero'),
+  validate,
+  updateCashAdjustment
+);
+router.delete('/cash/adjustment/:id', param('id').isMongoId(), validate, deleteCashAdjustment);
 
 module.exports = router;

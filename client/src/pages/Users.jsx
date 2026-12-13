@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Edit3, ShieldCheck, UserPlus, Users as UsersIcon } from 'lucide-react';
+import { Edit3, ShieldCheck, Trash2, UserPlus, Users as UsersIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -8,6 +8,7 @@ import { formatDateTime } from '../lib/format';
 import PageHeader from '../components/PageHeader';
 import StatCard from '../components/StatCard';
 import Modal from '../components/Modal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import StatusBadge from '../components/StatusBadge';
 import { EmptyState, SkeletonRows } from '../components/States';
 
@@ -127,6 +128,7 @@ export default function Users() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState({ open: false, user: null });
+  const [confirm, setConfirm] = useState({ open: false, user: null, loading: false });
 
   const load = async () => {
     setLoading(true);
@@ -143,6 +145,19 @@ export default function Users() {
   useEffect(() => {
     load();
   }, []);
+
+  const handleDelete = async () => {
+    setConfirm((prev) => ({ ...prev, loading: true }));
+    try {
+      await api.delete(`/auth/users/${confirm.user._id}`);
+      toast.success('User deleted');
+      setConfirm({ open: false, user: null, loading: false });
+      load();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setConfirm((prev) => ({ ...prev, loading: false }));
+    }
+  };
 
   const admins = users.filter((u) => u.role === 'admin').length;
   const active = users.filter((u) => u.isActive).length;
@@ -219,14 +234,26 @@ export default function Users() {
                         {user.lastLoginAt ? formatDateTime(user.lastLoginAt) : t('users.never')}
                       </td>
                       <td className="text-right">
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          onClick={() => setModal({ open: true, user })}
-                          title={t('common.edit')}
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            onClick={() => setModal({ open: true, user })}
+                            title={t('common.edit')}
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          {user._id !== me?._id && (
+                            <button
+                              type="button"
+                              className="icon-btn text-rose-500 hover:bg-rose-50 hover:text-rose-600"
+                              onClick={() => setConfirm({ open: true, user, loading: false })}
+                              title={t('common.delete')}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -252,9 +279,20 @@ export default function Users() {
                       </div>
                     </div>
                   </div>
-                  <button type="button" className="icon-btn" onClick={() => setModal({ open: true, user })}>
-                    <Edit3 className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button type="button" className="icon-btn" onClick={() => setModal({ open: true, user })}>
+                      <Edit3 className="h-4 w-4" />
+                    </button>
+                    {user._id !== me?._id && (
+                      <button
+                        type="button"
+                        className="icon-btn text-rose-500 hover:bg-rose-50"
+                        onClick={() => setConfirm({ open: true, user, loading: false })}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -267,6 +305,15 @@ export default function Users() {
         user={modal.user}
         onClose={() => setModal({ open: false, user: null })}
         onSaved={load}
+      />
+
+      <ConfirmDialog
+        open={confirm.open}
+        onClose={() => setConfirm({ open: false, user: null, loading: false })}
+        onConfirm={handleDelete}
+        loading={confirm.loading}
+        title={t('common.delete')}
+        message={`Delete the account for ${confirm.user?.name || 'this user'}? This cannot be undone.`}
       />
     </div>
   );

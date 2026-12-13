@@ -17,7 +17,7 @@ import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
-import { formatMoney, formatNumber, paymentLabel, todayInput } from '../lib/format';
+import { formatMoney, formatNumber, paymentLabel } from '../lib/format';
 import PageHeader from '../components/PageHeader';
 import { EmptyState, PageLoader } from '../components/States';
 
@@ -147,7 +147,7 @@ export default function NewSale() {
         paidAmount: effectivePaid,
         paymentMethod: 'cash',
         note,
-        date: new Date(`${todayInput()}T12:00:00+03:00`).toISOString(),
+        date: new Date().toISOString(),
       });
       toast.success(t('sales.saleSuccess'));
       navigate(`/invoices/${data.sale._id}`);

@@ -3,17 +3,20 @@ import { Link } from 'react-router-dom';
 import {
   Banknote,
   CreditCard,
+  Edit3,
   FileText,
   Search,
   ShoppingBag,
+  Trash2,
   TrendingUp,
   Wallet,
   XCircle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
-import { formatDate, formatDateTime, formatMoney, paymentLabel, startOfMonthInput, todayInput } from '../lib/format';
+import { formatDate, formatDateTime, formatMoney, paymentLabel, dateInput, startOfMonthInput, todayInput } from '../lib/format';
 import PageHeader from '../components/PageHeader';
 import PrintHeader from '../components/PrintHeader';
 import StatCard from '../components/StatCard';
@@ -23,8 +26,21 @@ import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { EmptyState, SkeletonRows } from '../components/States';
 
+const riyadhTime = (value) => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Riyadh',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(value));
+  const part = (type) => parts.find((item) => item.type === type)?.value;
+  return `${part('hour')}:${part('minute')}:${part('second')}`;
+};
+
 export default function Sales() {
   const { t } = useI18n();
+  const { isAdmin } = useAuth();
   const [sales, setSales] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -38,6 +54,8 @@ export default function Sales() {
   const [pages, setPages] = useState(1);
   const [paymentModal, setPaymentModal] = useState({ open: false, sale: null, amount: '', method: 'cash', saving: false });
   const [voidModal, setVoidModal] = useState({ open: false, sale: null, loading: false });
+  const [editModal, setEditModal] = useState({ open: false, sale: null, saving: false, form: null });
+  const [deleteModal, setDeleteModal] = useState({ open: false, sale: null, loading: false });
 
   const load = async () => {
     setLoading(true);
@@ -103,6 +121,62 @@ export default function Sales() {
     } catch (error) {
       toast.error(getErrorMessage(error));
       setVoidModal((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  const openEdit = (sale) => {
+    const d = sale.date ? new Date(sale.date) : new Date();
+    setEditModal({
+      open: true,
+      sale,
+      saving: false,
+      form: {
+        name: sale.customer?.name || '',
+        phone: sale.customer?.phone || '',
+        address: sale.customer?.address || '',
+        note: sale.note || '',
+        date: dateInput(d),
+        time: riyadhTime(d),
+      },
+    });
+  };
+
+  const setEditField = (key) => (event) =>
+    setEditModal((prev) => ({ ...prev, form: { ...prev.form, [key]: event.target.value } }));
+
+  const handleEdit = async (event) => {
+    event.preventDefault();
+    if (!editModal.sale) return;
+    setEditModal((prev) => ({ ...prev, saving: true }));
+    try {
+      await api.put(`/sales/${editModal.sale._id}`, {
+        customer: {
+          name: editModal.form.name,
+          phone: editModal.form.phone,
+          address: editModal.form.address,
+        },
+        note: editModal.form.note,
+        date: new Date(`${editModal.form.date}T${editModal.form.time || '00:00:00'}+03:00`).toISOString(),
+      });
+      toast.success('Sale updated');
+      setEditModal({ open: false, sale: null, saving: false, form: null });
+      load();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setEditModal((prev) => ({ ...prev, saving: false }));
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleteModal((prev) => ({ ...prev, loading: true }));
+    try {
+      await api.delete(`/sales/${deleteModal.sale._id}`);
+      toast.success('Sale deleted');
+      setDeleteModal({ open: false, sale: null, loading: false });
+      load();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setDeleteModal((prev) => ({ ...prev, loading: false }));
     }
   };
 
@@ -228,6 +302,26 @@ export default function Sales() {
                               <XCircle className="h-4 w-4" />
                             </button>
                           )}
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                onClick={() => openEdit(sale)}
+                                title={t('common.edit')}
+                              >
+                                <Edit3 className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn text-rose-500 hover:bg-rose-50 hover:text-rose-600"
+                                onClick={() => setDeleteModal({ open: true, sale, loading: false })}
+                                title={t('common.delete')}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -264,6 +358,20 @@ export default function Sales() {
                       <Link to={`/invoices/${sale._id}`} className="btn-secondary btn-sm">
                         {t('common.view')}
                       </Link>
+                      {isAdmin && (
+                        <>
+                          <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(sale)}>
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-danger btn-sm"
+                            onClick={() => setDeleteModal({ open: true, sale, loading: false })}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -332,6 +440,65 @@ export default function Sales() {
         loading={voidModal.loading}
         title={t('sales.void')}
         message={t('sales.confirmVoid')}
+      />
+
+      <Modal
+        open={editModal.open}
+        onClose={() => setEditModal({ open: false, sale: null, saving: false, form: null })}
+        title="Edit Sale"
+        subtitle={editModal.sale?.invoiceNo}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setEditModal({ open: false, sale: null, saving: false, form: null })}
+            >
+              {t('common.cancel')}
+            </button>
+            <button type="submit" form="sale-edit-form" className="btn-primary" disabled={editModal.saving}>
+              {editModal.saving ? t('common.saving') : t('common.save')}
+            </button>
+          </div>
+        }
+      >
+        {editModal.form && (
+          <form id="sale-edit-form" onSubmit={handleEdit} className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="label">{t('common.customer')}</label>
+              <input className="input" value={editModal.form.name} onChange={setEditField('name')} required minLength={2} />
+            </div>
+            <div>
+              <label className="label">Phone</label>
+              <input className="input" value={editModal.form.phone} onChange={setEditField('phone')} />
+            </div>
+            <div>
+              <label className="label">{t('common.date')}</label>
+              <input type="date" className="input" value={editModal.form.date} onChange={setEditField('date')} />
+            </div>
+            <div>
+              <label className="label">Time (Riyadh)</label>
+              <input type="time" step="1" className="input" value={editModal.form.time} onChange={setEditField('time')} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Address</label>
+              <input className="input" value={editModal.form.address} onChange={setEditField('address')} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">{t('stock.note')}</label>
+              <input className="input" value={editModal.form.note} onChange={setEditField('note')} />
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={deleteModal.open}
+        onClose={() => setDeleteModal({ open: false, sale: null, loading: false })}
+        onConfirm={handleDelete}
+        loading={deleteModal.loading}
+        title={t('common.delete')}
+        message="Delete this sale? Product stock and cash transactions will be reversed. This cannot be undone."
       />
     </div>
   );

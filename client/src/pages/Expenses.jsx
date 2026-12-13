@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpenCheck, Plus, Receipt, Search, Trash2, TrendingDown, Wallet } from 'lucide-react';
+import { BookOpenCheck, Edit3, Plus, Receipt, Search, Trash2, TrendingDown, Wallet } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -9,6 +9,7 @@ import { formatDate, formatMoney, paymentLabel, startOfMonthInput, todayInput } 
 import PageHeader from '../components/PageHeader';
 import PrintHeader from '../components/PrintHeader';
 import StatCard from '../components/StatCard';
+import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { EmptyState, SkeletonRows } from '../components/States';
 
@@ -37,6 +38,7 @@ export default function Expenses() {
     category: '',
   });
   const [confirm, setConfirm] = useState({ open: false, expense: null, loading: false });
+  const [editModal, setEditModal] = useState({ open: false, expense: null, saving: false, form: null });
 
   const load = async () => {
     setLoading(true);
@@ -96,6 +98,49 @@ export default function Expenses() {
     } catch (error) {
       toast.error(getErrorMessage(error));
       setConfirm((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  const openEdit = (expense) => {
+    const d = expense.date ? new Date(expense.date) : new Date();
+    const offset = d.getTimezoneOffset();
+    setEditModal({
+      open: true,
+      expense,
+      saving: false,
+      form: {
+        title: expense.title || '',
+        category: expense.category || 'General',
+        amount: String(expense.amount ?? ''),
+        note: expense.note || '',
+        receiptNo: expense.receiptNo || '',
+        date: new Date(d.getTime() - offset * 60000).toISOString().slice(0, 10),
+      },
+    });
+  };
+
+  const setEditField = (key) => (event) =>
+    setEditModal((prev) => ({ ...prev, form: { ...prev.form, [key]: event.target.value } }));
+
+  const handleEdit = async (event) => {
+    event.preventDefault();
+    if (!editModal.expense) return;
+    setEditModal((prev) => ({ ...prev, saving: true }));
+    try {
+      await api.put(`/expenses/${editModal.expense._id}`, {
+        title: editModal.form.title,
+        category: editModal.form.category,
+        amount: Number(editModal.form.amount),
+        note: editModal.form.note,
+        receiptNo: editModal.form.receiptNo,
+        date: editModal.form.date,
+      });
+      toast.success('Expense updated');
+      setEditModal({ open: false, expense: null, saving: false, form: null });
+      load();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setEditModal((prev) => ({ ...prev, saving: false }));
     }
   };
 
@@ -262,13 +307,24 @@ export default function Expenses() {
                         <td className="text-right font-bold text-rose-600">{formatMoney(expense.amount)}</td>
                         {isAdmin && (
                           <td className="text-right">
-                            <button
-                              type="button"
-                              className="icon-btn text-rose-500 hover:bg-rose-50"
-                              onClick={() => setConfirm({ open: true, expense, loading: false })}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                onClick={() => openEdit(expense)}
+                                title={t('common.edit')}
+                              >
+                                <Edit3 className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn text-rose-500 hover:bg-rose-50"
+                                onClick={() => setConfirm({ open: true, expense, loading: false })}
+                                title={t('common.delete')}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -292,13 +348,22 @@ export default function Expenses() {
                     <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
                       <span>{paymentLabel(expense.paymentMethod)}</span>
                       {isAdmin && (
-                        <button
-                          type="button"
-                          className="font-semibold text-rose-600"
-                          onClick={() => setConfirm({ open: true, expense, loading: false })}
-                        >
-                          {t('common.delete')}
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            className="font-semibold text-brand-600"
+                            onClick={() => openEdit(expense)}
+                          >
+                            {t('common.edit')}
+                          </button>
+                          <button
+                            type="button"
+                            className="font-semibold text-rose-600"
+                            onClick={() => setConfirm({ open: true, expense, loading: false })}
+                          >
+                            {t('common.delete')}
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -317,6 +382,84 @@ export default function Expenses() {
         title={t('common.delete')}
         message={t('expenses.confirmDelete')}
       />
+
+      <Modal
+        open={editModal.open}
+        onClose={() => setEditModal({ open: false, expense: null, saving: false, form: null })}
+        title="Edit Expense"
+        subtitle={editModal.expense?.title}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setEditModal({ open: false, expense: null, saving: false, form: null })}
+            >
+              {t('common.cancel')}
+            </button>
+            <button type="submit" form="expense-edit-form" className="btn-primary" disabled={editModal.saving}>
+              {editModal.saving ? t('common.saving') : t('common.save')}
+            </button>
+          </div>
+        }
+      >
+        {editModal.form && (
+          <form id="expense-edit-form" onSubmit={handleEdit} className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="label">{t('expenses.expenseTitle')}</label>
+              <input
+                className="input"
+                value={editModal.form.title}
+                onChange={setEditField('title')}
+                required
+                minLength={2}
+              />
+            </div>
+            <div>
+              <label className="label">{t('common.amount')}</label>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                className="input font-semibold"
+                value={editModal.form.amount}
+                onChange={setEditField('amount')}
+                required
+              />
+            </div>
+            <div>
+              <label className="label">{t('expenses.date')}</label>
+              <input type="date" className="input" value={editModal.form.date} onChange={setEditField('date')} />
+            </div>
+            <div>
+              <label className="label">{t('common.category')}</label>
+              <select className="select" value={editModal.form.category} onChange={setEditField('category')}>
+                {!EXPENSE_CATEGORIES.includes(editModal.form.category) && (
+                  <option value={editModal.form.category}>{editModal.form.category}</option>
+                )}
+                {EXPENSE_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">{t('expenses.receiptNo')}</label>
+              <input className="input" value={editModal.form.receiptNo} onChange={setEditField('receiptNo')} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">{t('expenses.note')}</label>
+              <textarea
+                className="textarea"
+                rows={3}
+                value={editModal.form.note}
+                onChange={setEditField('note')}
+              />
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

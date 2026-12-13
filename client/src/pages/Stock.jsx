@@ -1,13 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Boxes, PackagePlus, Plus, Search, Truck, Warehouse, Wallet } from 'lucide-react';
+import { Boxes, Edit3, PackagePlus, Plus, Search, Trash2, Truck, Warehouse, Wallet } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { formatDate, formatMoney, formatNumber, todayInput } from '../lib/format';
 import PageHeader from '../components/PageHeader';
 import PrintHeader from '../components/PrintHeader';
 import StatCard from '../components/StatCard';
+import Modal from '../components/Modal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { EmptyState, SkeletonRows } from '../components/States';
+
+const toDateInput = (value) => {
+  const d = value ? new Date(value) : new Date();
+  const offset = d.getTimezoneOffset();
+  return new Date(d.getTime() - offset * 60000).toISOString().slice(0, 10);
+};
 
 const INITIAL = {
   product: '',
@@ -22,12 +31,15 @@ const INITIAL = {
 
 export default function Stock() {
   const { t } = useI18n();
+  const { isAdmin } = useAuth();
   const [products, setProducts] = useState([]);
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(INITIAL);
   const [search, setSearch] = useState('');
+  const [edit, setEdit] = useState({ open: false, entry: null, saving: false, form: null });
+  const [confirm, setConfirm] = useState({ open: false, entry: null, loading: false });
 
   const load = async () => {
     setLoading(true);
@@ -106,6 +118,65 @@ export default function Stock() {
       toast.error(getErrorMessage(error));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openEdit = (entry) =>
+    setEdit({
+      open: true,
+      entry,
+      saving: false,
+      form: {
+        quantity: String(entry.quantity),
+        unitCost: String(entry.unitCost ?? ''),
+        supplier: entry.supplier || '',
+        note: entry.note || '',
+        date: toDateInput(entry.date),
+        paid: entry.paid !== false,
+      },
+    });
+
+  const setEditField = (key) => (event) =>
+    setEdit((prev) => ({
+      ...prev,
+      form: {
+        ...prev.form,
+        [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value,
+      },
+    }));
+
+  const submitEdit = async (event) => {
+    event.preventDefault();
+    if (!edit.entry) return;
+    setEdit((prev) => ({ ...prev, saving: true }));
+    try {
+      await api.put(`/stock/${edit.entry._id}`, {
+        quantity: Number(edit.form.quantity),
+        unitCost: Number(edit.form.unitCost),
+        supplier: edit.form.supplier,
+        note: edit.form.note,
+        date: edit.form.date,
+        paid: edit.form.paid,
+      });
+      toast.success('Stock entry updated');
+      setEdit({ open: false, entry: null, saving: false, form: null });
+      load();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setEdit((prev) => ({ ...prev, saving: false }));
+    }
+  };
+
+  const handleDelete = async () => {
+    setConfirm((prev) => ({ ...prev, loading: true }));
+    try {
+      await api.delete(`/stock/${confirm.entry._id}`);
+      toast.success('Stock entry deleted');
+      setConfirm({ open: false, entry: null, loading: false });
+      load();
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setConfirm((prev) => ({ ...prev, loading: false }));
     }
   };
 
@@ -256,6 +327,7 @@ export default function Stock() {
                       <th className="text-right">{t('stock.totalCost')}</th>
                       <th>{t('stock.supplier')}</th>
                       <th>{t('common.employee')}</th>
+                      {isAdmin && <th className="no-print text-right">{t('common.actions')}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -271,6 +343,23 @@ export default function Stock() {
                         <td className="text-right font-bold text-slate-900">{formatMoney(entry.totalCost)}</td>
                         <td className="text-slate-500">{entry.supplier || '-'}</td>
                         <td className="text-slate-500">{entry.employee?.name || '-'}</td>
+                        {isAdmin && (
+                          <td className="no-print">
+                            <div className="flex items-center justify-end gap-1">
+                              <button type="button" className="icon-btn" onClick={() => openEdit(entry)} title={t('common.edit')}>
+                                <Edit3 className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn text-rose-500 hover:bg-rose-50 hover:text-rose-600"
+                                onClick={() => setConfirm({ open: true, entry, loading: false })}
+                                title={t('common.delete')}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -291,6 +380,22 @@ export default function Stock() {
                       <span>{formatMoney(entry.unitCost)} each</span>
                       <span className="ml-auto">{entry.employee?.name}</span>
                     </div>
+                    {isAdmin && (
+                      <div className="mt-2 flex justify-end gap-2">
+                        <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(entry)}>
+                          <Edit3 className="h-3.5 w-3.5" />
+                          {t('common.edit')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-danger btn-sm"
+                          onClick={() => setConfirm({ open: true, entry, loading: false })}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {t('common.delete')}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -298,6 +403,85 @@ export default function Stock() {
           )}
         </div>
       </div>
+
+      <Modal
+        open={edit.open}
+        onClose={() => setEdit({ open: false, entry: null, saving: false, form: null })}
+        title="Edit Stock Entry"
+        subtitle={edit.entry?.productName}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setEdit({ open: false, entry: null, saving: false, form: null })}
+            >
+              {t('common.cancel')}
+            </button>
+            <button type="submit" form="stock-edit-form" className="btn-primary" disabled={edit.saving}>
+              {edit.saving ? t('common.saving') : t('common.save')}
+            </button>
+          </div>
+        }
+      >
+        {edit.form && (
+          <form id="stock-edit-form" onSubmit={submitEdit} className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label">{t('stock.quantity')}</label>
+              <input
+                type="number"
+                min="1"
+                className="input"
+                value={edit.form.quantity}
+                onChange={setEditField('quantity')}
+                required
+              />
+            </div>
+            <div>
+              <label className="label">{t('stock.unitCost')}</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                className="input"
+                value={edit.form.unitCost}
+                onChange={setEditField('unitCost')}
+                required
+              />
+            </div>
+            <div>
+              <label className="label">{t('stock.supplier')}</label>
+              <input className="input" value={edit.form.supplier} onChange={setEditField('supplier')} />
+            </div>
+            <div>
+              <label className="label">{t('stock.date')}</label>
+              <input type="date" className="input" value={edit.form.date} onChange={setEditField('date')} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">{t('stock.note')}</label>
+              <input className="input" value={edit.form.note} onChange={setEditField('note')} />
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 sm:col-span-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                checked={edit.form.paid}
+                onChange={setEditField('paid')}
+              />
+              {t('stock.payNow')}
+            </label>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={confirm.open}
+        onClose={() => setConfirm({ open: false, entry: null, loading: false })}
+        onConfirm={handleDelete}
+        loading={confirm.loading}
+        title={t('common.delete')}
+        message="Delete this stock entry? Product stock and the linked cash payment will be reversed."
+      />
     </div>
   );
 }
