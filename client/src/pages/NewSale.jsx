@@ -457,11 +457,12 @@ export default function NewSale() {
               ) : (
                 <div className="divide-y divide-slate-100">
                   {cart.map((item) => (
-                    <div key={item.product} className="px-4 py-3">
+                    <div key={item.product} className="px-3 py-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-slate-800">{item.name}</p>
-                          <p className="text-[10px] text-slate-400">
+                          <p className="truncate text-[10px] text-slate-400">
+                            {item.sku ? `${item.sku} · ` : ''}
                             {formatNumber(item.stockQty)} {item.unit} {t('sales.stockAvailable')}
                           </p>
                         </div>
@@ -474,46 +475,61 @@ export default function NewSale() {
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center rounded-lg border border-slate-200">
-                          <button
-                            type="button"
-                            className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
-                            onClick={() => updateItem(item.product, 'quantity', item.quantity - 1)}
-                          >
-                            <Minus className="h-3 w-3" />
-                          </button>
-                          <input
-                            type="number"
-                            min="1"
-                            max={item.stockQty}
-                            value={item.quantity}
-                            onChange={(e) => updateItem(item.product, 'quantity', e.target.value)}
-                            className="w-9 border-x border-slate-200 py-1 text-center text-xs font-semibold outline-none"
-                          />
-                          <button
-                            type="button"
-                            className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
-                            onClick={() => updateItem(item.product, 'quantity', item.quantity + 1)}
-                          >
-                            <Plus className="h-3 w-3" />
-                          </button>
+                      <div className="mt-2 grid grid-cols-3 items-end gap-2">
+                        <div>
+                          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            {t('common.quantity')}
+                          </p>
+                          <div className="flex w-fit items-center rounded-lg border border-slate-200">
+                            <button
+                              type="button"
+                              className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
+                              onClick={() => updateItem(item.product, 'quantity', item.quantity - 1)}
+                            >
+                              <Minus className="h-3 w-3" />
+                            </button>
+                            <input
+                              type="number"
+                              min="1"
+                              max={item.stockQty}
+                              value={item.quantity}
+                              onChange={(e) => updateItem(item.product, 'quantity', e.target.value)}
+                              className="w-9 border-x border-slate-200 py-1 text-center text-xs font-semibold outline-none"
+                            />
+                            <button
+                              type="button"
+                              className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
+                              onClick={() => updateItem(item.product, 'quantity', item.quantity + 1)}
+                            >
+                              <Plus className="h-3 w-3" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 rounded-lg border border-slate-200 px-1.5 py-1">
-                          <span className="text-[10px] font-semibold text-slate-400">SAR</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            placeholder={t('sales.unitPrice')}
-                            value={item.unitPrice}
-                            onChange={(e) => updateItem(item.product, 'unitPrice', e.target.value)}
-                            className="w-14 min-w-0 border-0 bg-transparent text-right text-xs font-semibold outline-none"
-                          />
+                        <div>
+                          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            {t('common.price')}
+                          </p>
+                          <div className="flex items-center gap-1 rounded-lg border border-slate-200 px-1.5 py-1">
+                            <span className="text-[10px] font-semibold text-slate-400">SAR</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="0"
+                              value={item.unitPrice}
+                              onChange={(e) => updateItem(item.product, 'unitPrice', e.target.value)}
+                              className="w-12 min-w-0 border-0 bg-transparent text-right text-xs font-semibold outline-none"
+                            />
+                          </div>
                         </div>
-                        <span className="ml-auto text-sm font-bold text-slate-900">
-                          {formatMoney(item.quantity * item.unitPrice)}
-                        </span>
+                        <div className="text-right">
+                          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            {t('common.total')}
+                          </p>
+                          <p className="whitespace-nowrap text-sm font-bold text-slate-900">
+                            {formatMoney(item.quantity * item.unitPrice, false)}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   ))}
