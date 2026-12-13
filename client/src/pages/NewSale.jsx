@@ -70,7 +70,15 @@ export default function NewSale() {
     });
   }, [products, search, category]);
 
-  const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+  const isKgUnit = (unit) => String(unit || '').toLowerCase() === 'kg';
+  const isGrams = (item) => isKgUnit(item.unit) && item.sellUnit === 'g';
+  const qtyMin = (item) => (isKgUnit(item.unit) && !isGrams(item) ? 0.001 : 1);
+  const qtyMax = (item) => (isGrams(item) ? item.stockQty * 1000 : item.stockQty);
+  const baseQty = (item) => (isGrams(item) ? (Number(item.quantity) || 0) / 1000 : Number(item.quantity) || 0);
+  const itemTotal = (item) => baseQty(item) * (Number(item.unitPrice) || 0);
+  const inputUnit = (item) => (isKgUnit(item.unit) ? item.sellUnit : item.unit);
+
+  const subtotal = cart.reduce((sum, item) => sum + baseQty(item) * (Number(item.unitPrice) || 0), 0);
   const total = Math.max(subtotal, 0);
 
   const addToCart = (product) => {
@@ -81,12 +89,14 @@ export default function NewSale() {
     setCart((prev) => {
       const existing = prev.find((item) => item.product === product._id);
       if (existing) {
-        if (existing.quantity >= product.stockQty) {
+        if (baseQty(existing) >= product.stockQty) {
           toast.error(`${product.name}: ${t('sales.insufficientStock')} (${product.stockQty})`);
           return prev;
         }
         return prev.map((item) =>
-          item.product === product._id ? { ...item, quantity: item.quantity + 1 } : item
+          item.product === product._id
+            ? { ...item, quantity: Number(item.quantity) + (isGrams(item) ? 1000 : 1) }
+            : item
         );
       }
       return [
@@ -97,6 +107,7 @@ export default function NewSale() {
           sku: product.sku,
           unit: product.unit,
           stockQty: product.stockQty,
+          sellUnit: 'kg',
           quantity: 1,
           unitPrice: '',
         },
@@ -109,7 +120,9 @@ export default function NewSale() {
       prev.map((item) => {
         if (item.product !== id) return item;
         if (key === 'quantity') {
-          const qty = Math.max(Math.min(Number(value) || 1, item.stockQty), 1);
+          const min = qtyMin(item);
+          const max = qtyMax(item);
+          const qty = Math.max(Math.min(Number(value) || min, max), min);
           return { ...item, quantity: qty };
         }
         if (value === '') return { ...item, unitPrice: '' };
@@ -128,35 +141,72 @@ export default function NewSale() {
     }
   };
 
+  const setSellUnit = (id, next) =>
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.product !== id || !isKgUnit(item.unit) || item.sellUnit === next) return item;
+        const quantity =
+          next === 'g'
+            ? Math.round((Number(item.quantity) || 0) * 1000000) / 1000
+            : (Number(item.quantity) || 0) / 1000;
+        return { ...item, sellUnit: next, quantity: Math.max(quantity, next === 'g' ? 1 : 0.001) };
+      })
+    );
+
   const renderCartControls = (item) => (
     <div
       className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-brand-200 bg-white px-2 py-1.5"
       onClick={(e) => e.stopPropagation()}
     >
       <div>
-        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-          {t('common.quantity')}
-        </p>
+        <div className="mb-1 flex items-center gap-1">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            {t('common.quantity')} ({inputUnit(item)})
+          </p>
+          {isKgUnit(item.unit) && (
+            <div className="flex overflow-hidden rounded border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setSellUnit(item.product, 'kg')}
+                className={`px-1.5 py-0.5 text-[9px] font-bold ${
+                  isGrams(item) ? 'text-slate-500' : 'bg-ink-900 text-white'
+                }`}
+              >
+                kg
+              </button>
+              <button
+                type="button"
+                onClick={() => setSellUnit(item.product, 'g')}
+                className={`px-1.5 py-0.5 text-[9px] font-bold ${
+                  isGrams(item) ? 'bg-ink-900 text-white' : 'text-slate-500'
+                }`}
+              >
+                g
+              </button>
+            </div>
+          )}
+        </div>
         <div className="flex w-fit items-center rounded-lg border border-slate-200">
           <button
             type="button"
             className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
-            onClick={() => updateItem(item.product, 'quantity', item.quantity - 1)}
+            onClick={() => updateItem(item.product, 'quantity', Number(item.quantity) - 1)}
           >
             <Minus className="h-3 w-3" />
           </button>
           <input
             type="number"
-            min="1"
-            max={item.stockQty}
+            min={qtyMin(item)}
+            max={qtyMax(item)}
+            step={isKgUnit(item.unit) && !isGrams(item) ? 0.001 : 1}
             value={item.quantity}
             onChange={(e) => updateItem(item.product, 'quantity', e.target.value)}
-            className="w-9 border-x border-slate-200 py-1 text-center text-xs font-semibold outline-none"
+            className="w-14 border-x border-slate-200 py-1 text-center text-xs font-semibold outline-none"
           />
           <button
             type="button"
             className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
-            onClick={() => updateItem(item.product, 'quantity', item.quantity + 1)}
+            onClick={() => updateItem(item.product, 'quantity', Number(item.quantity) + 1)}
           >
             <Plus className="h-3 w-3" />
           </button>
@@ -165,6 +215,7 @@ export default function NewSale() {
       <div>
         <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
           {t('sales.unitPrice')}
+          {isKgUnit(item.unit) ? ' / kg' : item.unit ? ` / ${item.unit}` : ''}
         </p>
         <div className="flex items-center gap-1 rounded-lg border border-slate-200 px-1.5 py-1">
           <span className="text-[10px] font-semibold text-slate-400">SAR</span>
@@ -184,7 +235,7 @@ export default function NewSale() {
           {t('common.total')}
         </p>
         <p className="whitespace-nowrap text-sm font-bold text-slate-900">
-          {formatMoney(item.quantity * item.unitPrice, false)}
+          {formatMoney(itemTotal(item), false)}
         </p>
       </div>
     </div>
@@ -205,7 +256,7 @@ export default function NewSale() {
       const { data } = await api.post('/sales', {
         items: cart.map((item) => ({
           product: item.product,
-          quantity: item.quantity,
+          quantity: baseQty(item),
           unitPrice: item.unitPrice,
         })),
         customer,
@@ -523,7 +574,7 @@ export default function NewSale() {
                 <h2 className="section-title">{t('sales.cart')}</h2>
               </div>
               <span className="badge-slate">
-                {cart.reduce((sum, item) => sum + item.quantity, 0)} {t('sales.itemCount')}
+                {cart.length} {t('sales.itemCount')}
               </span>
             </div>
 
@@ -554,62 +605,7 @@ export default function NewSale() {
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      <div className="mt-2 grid grid-cols-3 items-end gap-2">
-                        <div>
-                          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                            {t('common.quantity')}
-                          </p>
-                          <div className="flex w-fit items-center rounded-lg border border-slate-200">
-                            <button
-                              type="button"
-                              className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
-                              onClick={() => updateItem(item.product, 'quantity', item.quantity - 1)}
-                            >
-                              <Minus className="h-3 w-3" />
-                            </button>
-                            <input
-                              type="number"
-                              min="1"
-                              max={item.stockQty}
-                              value={item.quantity}
-                              onChange={(e) => updateItem(item.product, 'quantity', e.target.value)}
-                              className="w-9 border-x border-slate-200 py-1 text-center text-xs font-semibold outline-none"
-                            />
-                            <button
-                              type="button"
-                              className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
-                              onClick={() => updateItem(item.product, 'quantity', item.quantity + 1)}
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </div>
-                        <div>
-                          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                            {t('common.price')}
-                          </p>
-                          <div className="flex items-center gap-1 rounded-lg border border-slate-200 px-1.5 py-1">
-                            <span className="text-[10px] font-semibold text-slate-400">SAR</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              placeholder="0"
-                              value={item.unitPrice}
-                              onChange={(e) => updateItem(item.product, 'unitPrice', e.target.value)}
-                              className="w-12 min-w-0 border-0 bg-transparent text-right text-xs font-semibold outline-none"
-                            />
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                            {t('common.total')}
-                          </p>
-                          <p className="whitespace-nowrap text-sm font-bold text-slate-900">
-                            {formatMoney(item.quantity * item.unitPrice, false)}
-                          </p>
-                        </div>
-                      </div>
+                      <div className="mt-2">{renderCartControls(item)}</div>
                     </div>
                   ))}
                 </div>

@@ -87,7 +87,7 @@ const createSale = asyncHandler(async (req, res) => {
     if (!product) throw Object.assign(new Error('A selected product is unavailable'), { statusCode: 404 });
     const qty = Number(raw.quantity);
     const unitPrice = Number(raw.unitPrice);
-    if (!qty || qty < 1) throw Object.assign(new Error(`Invalid quantity for ${product.name}`), { statusCode: 422 });
+    if (!qty || qty <= 0) throw Object.assign(new Error(`Invalid quantity for ${product.name}`), { statusCode: 422 });
     if (Number.isNaN(unitPrice) || unitPrice < 0) {
       throw Object.assign(new Error(`Invalid selling price for ${product.name}`), { statusCode: 422 });
     }

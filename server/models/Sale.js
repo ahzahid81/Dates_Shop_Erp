@@ -5,7 +5,7 @@ const saleItemSchema = new mongoose.Schema(
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
     name: { type: String, required: true },
     sku: { type: String },
-    quantity: { type: Number, required: true, min: 1 },
+    quantity: { type: Number, required: true, min: 0 },
     unit: { type: String, trim: true, default: 'pcs' },
     unitPrice: { type: Number, required: true, min: 0 },
     costPrice: { type: Number, required: true, min: 0, default: 0 },
