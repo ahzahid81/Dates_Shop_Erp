@@ -295,14 +295,14 @@ export default function NewSale() {
           ) : (
             <div className="card mt-3 overflow-hidden">
               <div className="table-wrap">
-                <table className="table table-compact">
+                <table className="table table-sale">
                   <thead>
                     <tr>
                       <th>{t('common.product')}</th>
-                      <th className="hidden md:table-cell">{t('common.category')}</th>
-                      <th className="text-right">{t('common.price')}</th>
-                      <th className="hidden sm:table-cell text-right">{t('common.stock')}</th>
-                      <th className="text-right">{t('common.actions')}</th>
+                      <th className="w-[18%]">{t('common.category')}</th>
+                      <th className="w-[20%] text-right">{t('common.price')}</th>
+                      <th className="w-[14%] text-right">{t('common.stock')}</th>
+                      <th className="w-[14%] text-right">{t('common.actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -320,25 +320,19 @@ export default function NewSale() {
                           }`}
                         >
                           <td>
-                            <p className="font-semibold text-slate-800">{product.name}</p>
-                            <p className="text-[11px] text-slate-400">
-                              {product.sku}
-                              <span className="sm:hidden">
-                                {' '}
-                                · {formatNumber(product.stockQty)} {product.unit}
-                              </span>
-                            </p>
+                            <p className="truncate font-semibold text-slate-800">{product.name}</p>
+                            <p className="truncate text-[10px] text-slate-400">{product.sku}</p>
                           </td>
-                          <td className="hidden md:table-cell">
-                            <span className="badge-slate">{product.category || '-'}</span>
+                          <td>
+                            <span className="block truncate text-[10px] text-slate-600 sm:text-xs">
+                              {product.category || '-'}
+                            </span>
                           </td>
                           <td className="whitespace-nowrap text-right font-semibold text-brand-700">
-                            {formatMoney(product.costPrice)}
+                            {formatMoney(product.costPrice, false)}
                           </td>
-                          <td className="hidden sm:table-cell text-right">
-                            <span className={low ? 'badge-amber' : 'badge-green'}>
-                              {formatNumber(product.stockQty)} {product.unit}
-                            </span>
+                          <td className={`whitespace-nowrap text-right font-semibold ${low ? 'text-amber-600' : 'text-slate-600'}`}>
+                            {formatNumber(product.stockQty)} {product.unit}
                           </td>
                           <td className="text-right">
                             <button
@@ -353,11 +347,8 @@ export default function NewSale() {
                               title={inCart ? 'Deselect' : 'Select'}
                             >
                               {inCart ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                              <span className="hidden sm:inline">{inCart ? 'Remove' : 'Add'}</span>
                               {inCart && (
-                                <span className="rounded bg-brand-600 px-1 text-[10px] font-bold text-white">
-                                  {inCart.quantity}
-                                </span>
+                                <span className="ml-0.5 text-[10px] font-bold">{inCart.quantity}</span>
                               )}
                             </button>
                           </td>
