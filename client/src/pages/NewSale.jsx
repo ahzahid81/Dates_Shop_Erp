@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -127,6 +127,68 @@ export default function NewSale() {
       addToCart(product);
     }
   };
+
+  const renderCartControls = (item) => (
+    <div
+      className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-brand-200 bg-white px-2 py-1.5"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div>
+        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+          {t('common.quantity')}
+        </p>
+        <div className="flex w-fit items-center rounded-lg border border-slate-200">
+          <button
+            type="button"
+            className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
+            onClick={() => updateItem(item.product, 'quantity', item.quantity - 1)}
+          >
+            <Minus className="h-3 w-3" />
+          </button>
+          <input
+            type="number"
+            min="1"
+            max={item.stockQty}
+            value={item.quantity}
+            onChange={(e) => updateItem(item.product, 'quantity', e.target.value)}
+            className="w-9 border-x border-slate-200 py-1 text-center text-xs font-semibold outline-none"
+          />
+          <button
+            type="button"
+            className="px-1.5 py-1 text-slate-500 hover:text-slate-800"
+            onClick={() => updateItem(item.product, 'quantity', item.quantity + 1)}
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+      <div>
+        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+          {t('sales.unitPrice')}
+        </p>
+        <div className="flex items-center gap-1 rounded-lg border border-slate-200 px-1.5 py-1">
+          <span className="text-[10px] font-semibold text-slate-400">SAR</span>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="0"
+            value={item.unitPrice}
+            onChange={(e) => updateItem(item.product, 'unitPrice', e.target.value)}
+            className="w-12 min-w-0 border-0 bg-transparent text-right text-xs font-semibold outline-none"
+          />
+        </div>
+      </div>
+      <div className="ml-auto text-right">
+        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+          {t('common.total')}
+        </p>
+        <p className="whitespace-nowrap text-sm font-bold text-slate-900">
+          {formatMoney(item.quantity * item.unitPrice, false)}
+        </p>
+      </div>
+    </div>
+  );
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -303,12 +365,17 @@ export default function NewSale() {
                     return (
                       <div
                         key={product._id}
-                        onClick={() => (!disabled || inCart) && toggleCart(product)}
-                        aria-pressed={!!inCart}
-                        className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors ${
-                          inCart ? 'bg-brand-50/70' : 'hover:bg-slate-50/70'
-                        } ${disabled && !inCart ? 'cursor-not-allowed opacity-60' : ''}`}
+                        className={`transition-colors ${inCart ? 'bg-brand-50/70' : ''} ${
+                          disabled && !inCart ? 'opacity-60' : ''
+                        }`}
                       >
+                        <div
+                          onClick={() => (!disabled || inCart) && toggleCart(product)}
+                          aria-pressed={!!inCart}
+                          className={`flex items-center gap-3 px-3 py-2.5 ${
+                            disabled && !inCart ? 'cursor-not-allowed' : 'cursor-pointer'
+                          } ${!inCart ? 'hover:bg-slate-50/70' : ''}`}
+                        >
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold text-slate-800">{product.name}</p>
                           <p className="truncate text-[10px] text-slate-400">{product.sku}</p>
@@ -355,6 +422,10 @@ export default function NewSale() {
                             <span className="ml-0.5 text-[10px] font-bold">{inCart.quantity}</span>
                           )}
                         </button>
+                        </div>
+                        {inCart && (
+                          <div className="px-3 pb-3">{renderCartControls(inCart)}</div>
+                        )}
                       </div>
                     );
                   })}
@@ -379,8 +450,8 @@ export default function NewSale() {
                         const disabled = product.stockQty <= 0;
                         const low = product.stockQty <= product.lowStockThreshold;
                         return (
+                          <Fragment key={product._id}>
                           <tr
-                            key={product._id}
                             onClick={() => (!disabled || inCart) && toggleCart(product)}
                             aria-pressed={!!inCart}
                             className={`cursor-pointer ${inCart ? 'bg-brand-50/70' : ''} ${
@@ -421,6 +492,14 @@ export default function NewSale() {
                               </button>
                             </td>
                           </tr>
+                          {inCart && (
+                            <tr className="bg-brand-50/40">
+                              <td colSpan={5} className="!py-2">
+                                {renderCartControls(inCart)}
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
                         );
                       })}
                     </tbody>
