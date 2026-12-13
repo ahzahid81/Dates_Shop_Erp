@@ -83,6 +83,60 @@ const createExpense = asyncHandler(async (req, res) => {
   res.status(201).json({ expense: populated });
 });
 
+const updateExpense = asyncHandler(async (req, res) => {
+  const expense = await Expense.findById(req.params.id);
+  if (!expense) return res.status(404).json({ message: 'Expense not found' });
+
+  const { title, category, amount, note, receiptNo, date } = req.body;
+  const value = amount !== undefined ? Number(amount) : expense.amount;
+  if (title !== undefined && (!title || !String(title).trim())) {
+    return res.status(422).json({ message: 'Expense title is required' });
+  }
+  if (!value || value <= 0) return res.status(422).json({ message: 'Amount must be greater than zero' });
+
+  if (title !== undefined) expense.title = String(title).trim();
+  if (category !== undefined) expense.category = category || 'General';
+  expense.amount = value;
+  if (note !== undefined) expense.note = note;
+  if (receiptNo !== undefined) expense.receiptNo = receiptNo;
+  if (date) expense.date = new Date(date);
+  await expense.save();
+
+  const cashTransaction = await CashTransaction.findOneAndUpdate(
+    { reference: expense._id, referenceModel: 'Expense' },
+    {
+      amount: value,
+      date: expense.date,
+      description: `Expense: ${expense.title}`,
+    },
+    { new: true }
+  );
+  if (!cashTransaction) {
+    await CashTransaction.create({
+      type: 'out',
+      amount: value,
+      source: 'expense',
+      reference: expense._id,
+      referenceModel: 'Expense',
+      description: `Expense: ${expense.title}`,
+      paymentMethod: expense.paymentMethod,
+      employee: req.user._id,
+      date: expense.date,
+    });
+  }
+
+  await writeAudit(req, {
+    action: 'EXPENSE_UPDATE',
+    entity: 'Expense',
+    entityId: expense._id,
+    description: `Updated expense ${expense.title} of ${value}`,
+    meta: { category: expense.category },
+  });
+
+  const populated = await Expense.findById(expense._id).populate('employee', 'name role');
+  res.json({ expense: populated });
+});
+
 const deleteExpense = asyncHandler(async (req, res) => {
   const expense = await Expense.findById(req.params.id);
   if (!expense) return res.status(404).json({ message: 'Expense not found' });
@@ -100,4 +154,4 @@ const deleteExpense = asyncHandler(async (req, res) => {
   res.json({ message: 'Expense deleted' });
 });
 
-module.exports = { listExpenses, createExpense, deleteExpense };
+module.exports = { listExpenses, createExpense, updateExpense, deleteExpense };

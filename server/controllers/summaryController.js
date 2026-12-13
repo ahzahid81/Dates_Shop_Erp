@@ -417,6 +417,54 @@ const addCashAdjustment = asyncHandler(async (req, res) => {
   res.status(201).json({ transaction: tx, balance: await getCashBalance() });
 });
 
+const updateCashAdjustment = asyncHandler(async (req, res) => {
+  const tx = await CashTransaction.findById(req.params.id);
+  if (!tx) return res.status(404).json({ message: 'Cash transaction not found' });
+  if (tx.source !== 'adjustment') {
+    return res.status(400).json({ message: 'Only manual cash adjustments can be edited' });
+  }
+
+  const { type, amount, description, date } = req.body;
+  if (type !== undefined && !['in', 'out'].includes(type)) {
+    return res.status(422).json({ message: 'Type must be in or out' });
+  }
+  const value = amount !== undefined ? Number(amount) : tx.amount;
+  if (!value || value <= 0) return res.status(422).json({ message: 'Amount must be greater than zero' });
+
+  if (type !== undefined) tx.type = type;
+  tx.amount = value;
+  if (description !== undefined) tx.description = description || 'Manual cash adjustment';
+  if (date) tx.date = new Date(date);
+  await tx.save();
+
+  await writeAudit(req, {
+    action: 'CASH_ADJUST_UPDATE',
+    entity: 'CashTransaction',
+    entityId: tx._id,
+    description: `Updated manual cash ${tx.type} of ${value}`,
+  });
+
+  res.json({ transaction: tx, balance: await getCashBalance() });
+});
+
+const deleteCashAdjustment = asyncHandler(async (req, res) => {
+  const tx = await CashTransaction.findById(req.params.id);
+  if (!tx) return res.status(404).json({ message: 'Cash transaction not found' });
+  if (tx.source !== 'adjustment') {
+    return res.status(400).json({ message: 'Only manual cash adjustments can be deleted' });
+  }
+
+  await tx.deleteOne();
+  await writeAudit(req, {
+    action: 'CASH_ADJUST_DELETE',
+    entity: 'CashTransaction',
+    entityId: tx._id,
+    description: `Deleted manual cash ${tx.type} of ${tx.amount}`,
+  });
+
+  res.json({ message: 'Adjustment deleted', balance: await getCashBalance() });
+});
+
 const profitReport = asyncHandler(async (req, res) => {
   const { start, end } = dateRangeFromQuery(req.query.from, req.query.to);
   const match = { date: { $gte: start, $lt: end }, status: 'completed' };
@@ -617,6 +665,8 @@ module.exports = {
   dashboard,
   cashSummary,
   addCashAdjustment,
+  updateCashAdjustment,
+  deleteCashAdjustment,
   profitReport,
   getStatement,
 };

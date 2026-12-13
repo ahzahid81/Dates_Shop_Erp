@@ -286,4 +286,68 @@ const voidSale = asyncHandler(async (req, res) => {
   res.json({ sale });
 });
 
-module.exports = { listSales, getSale, createSale, collectPayment, voidSale };
+const updateSale = asyncHandler(async (req, res) => {
+  const sale = await Sale.findById(req.params.id);
+  if (!sale) return res.status(404).json({ message: 'Sale not found' });
+
+  const { customer, note, date } = req.body;
+  if (customer) {
+    if (customer.name !== undefined) sale.customer.name = customer.name?.trim() || 'Walk-in Customer';
+    if (customer.phone !== undefined) sale.customer.phone = customer.phone?.trim();
+    if (customer.address !== undefined) sale.customer.address = customer.address?.trim();
+  }
+  if (note !== undefined) sale.note = note;
+  if (date) sale.date = new Date(date);
+  await sale.save();
+
+  if (date) {
+    await CashTransaction.updateMany(
+      { reference: sale._id, referenceModel: 'Sale' },
+      { date: sale.date }
+    );
+  }
+
+  await writeAudit(req, {
+    action: 'SALE_UPDATE',
+    entity: 'Sale',
+    entityId: sale._id,
+    description: `Updated sale ${sale.invoiceNo}`,
+    meta: { customer: sale.customer?.name, date: sale.date },
+  });
+
+  const populated = await Sale.findById(sale._id)
+    .populate('employee', 'name role')
+    .populate('items.product', 'unit');
+  res.json({ sale: populated });
+});
+
+const deleteSale = asyncHandler(async (req, res) => {
+  const sale = await Sale.findById(req.params.id);
+  if (!sale) return res.status(404).json({ message: 'Sale not found' });
+
+  if (sale.status === 'completed') {
+    await Promise.all(
+      sale.items.map((item) =>
+        Product.updateOne(
+          { _id: item.product },
+          { $inc: { stockQty: item.quantity - (item.returnedQty || 0) } }
+        )
+      )
+    );
+  }
+
+  await CashTransaction.deleteMany({ reference: sale._id, referenceModel: 'Sale' });
+  await sale.deleteOne();
+
+  await writeAudit(req, {
+    action: 'SALE_DELETE',
+    entity: 'Sale',
+    entityId: sale._id,
+    description: `Deleted sale ${sale.invoiceNo} (${sale.total})`,
+    meta: { status: sale.status, paid: sale.paidAmount, due: sale.dueAmount },
+  });
+
+  res.json({ message: 'Sale deleted' });
+});
+
+module.exports = { listSales, getSale, createSale, collectPayment, voidSale, updateSale, deleteSale };

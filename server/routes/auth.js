@@ -1,7 +1,7 @@
 const express = require('express');
-const { body } = require('express-validator');
+const { body, param } = require('express-validator');
 const rateLimit = require('express-rate-limit');
-const { login, me, changePassword, listUsers, createUser, updateUser } = require('../controllers/authController');
+const { login, me, changePassword, listUsers, createUser, updateUser, deleteUser } = require('../controllers/authController');
 const { protect, authorize } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 
@@ -47,5 +47,6 @@ router.post(
   createUser
 );
 router.put('/users/:id', protect, authorize('admin'), updateUser);
+router.delete('/users/:id', protect, authorize('admin'), param('id').isMongoId(), validate, deleteUser);
 
 module.exports = router;

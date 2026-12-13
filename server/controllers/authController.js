@@ -99,4 +99,30 @@ const updateUser = asyncHandler(async (req, res) => {
   res.json({ user: user.toSafeJSON() });
 });
 
-module.exports = { login, me, changePassword, listUsers, createUser, updateUser };
+const deleteUser = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user) return res.status(404).json({ message: 'User not found' });
+
+  if (String(user._id) === String(req.user._id)) {
+    return res.status(400).json({ message: 'You cannot delete your own account' });
+  }
+
+  if (user.role === 'admin' && user.isActive) {
+    const otherAdmins = await User.countDocuments({ _id: { $ne: user._id }, role: 'admin', isActive: true });
+    if (otherAdmins === 0) {
+      return res.status(400).json({ message: 'Cannot delete the last active admin account' });
+    }
+  }
+
+  await user.deleteOne();
+  await writeAudit(req, {
+    action: 'DELETE',
+    entity: 'User',
+    entityId: user._id,
+    description: `Deleted ${user.role} account for ${user.name}`,
+  });
+
+  res.json({ message: 'User deleted' });
+});
+
+module.exports = { login, me, changePassword, listUsers, createUser, updateUser, deleteUser };

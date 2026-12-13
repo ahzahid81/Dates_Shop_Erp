@@ -1,6 +1,6 @@
 const express = require('express');
-const { body } = require('express-validator');
-const { listStock, addStock } = require('../controllers/stockController');
+const { body, param } = require('express-validator');
+const { listStock, addStock, updateStockEntry, deleteStockEntry } = require('../controllers/stockController');
 const { protect, authorize } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 
@@ -16,5 +16,14 @@ router.post(
   validate,
   addStock
 );
+router.put(
+  '/:id',
+  param('id').isMongoId(),
+  body('quantity').optional().isInt({ min: 1 }).withMessage('Quantity must be at least 1'),
+  body('unitCost').optional().isFloat({ min: 0 }).withMessage('Unit cost must be valid'),
+  validate,
+  updateStockEntry
+);
+router.delete('/:id', param('id').isMongoId(), validate, deleteStockEntry);
 
 module.exports = router;

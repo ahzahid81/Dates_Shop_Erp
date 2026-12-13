@@ -10,6 +10,40 @@ const { localDateKey } = require('../utils/sequence');
 
 const TZ = 'Asia/Riyadh';
 
+const round2 = (value) => Number((Number(value) || 0).toFixed(2));
+
+const coldTotals = async (productId) => {
+  const [addedAgg, transferredAgg] = await Promise.all([
+    ColdStorageEntry.aggregate([
+      { $match: { product: productId } },
+      { $group: { _id: null, qty: { $sum: '$quantity' }, cartons: { $sum: '$cartons' } } },
+    ]),
+    ColdStorageTransfer.aggregate([
+      { $match: { product: productId } },
+      { $group: { _id: null, qty: { $sum: '$quantity' }, cartons: { $sum: '$cartons' } } },
+    ]),
+  ]);
+  return {
+    addedQty: addedAgg[0]?.qty || 0,
+    addedCartons: addedAgg[0]?.cartons || 0,
+    transferredQty: transferredAgg[0]?.qty || 0,
+    transferredCartons: transferredAgg[0]?.cartons || 0,
+  };
+};
+
+const findLinkedStockEntry = async (transfer) => {
+  if (transfer.stockEntry) {
+    const linked = await StockEntry.findById(transfer.stockEntry);
+    if (linked) return linked;
+  }
+  return StockEntry.findOne({
+    product: transfer.product,
+    supplier: 'Cold Storage',
+    quantity: transfer.quantity,
+    date: transfer.date,
+  }).sort({ createdAt: -1 });
+};
+
 const getStockList = asyncHandler(async (req, res) => {
   const [added, transferred, products] = await Promise.all([
     ColdStorageEntry.aggregate([
@@ -120,6 +154,105 @@ const addEntry = asyncHandler(async (req, res) => {
   res.status(201).json({ entry });
 });
 
+const updateEntry = asyncHandler(async (req, res) => {
+  const entry = await ColdStorageEntry.findById(req.params.id);
+  if (!entry) return res.status(404).json({ message: 'Cold storage entry not found' });
+
+  const productId = req.body.product || entry.product;
+  const product = await Product.findById(productId);
+  if (!product) return res.status(404).json({ message: 'Product not found' });
+
+  const qty = req.body.quantity !== undefined ? Number(req.body.quantity) : entry.quantity;
+  const cartonCount = req.body.cartons !== undefined ? Number(req.body.cartons) || 0 : entry.cartons || 0;
+  if (!qty || qty < 1) return res.status(422).json({ message: 'Quantity must be at least 1' });
+  if (cartonCount < 0) return res.status(422).json({ message: 'Cartons cannot be negative' });
+
+  const hasUnit = req.body.unitCost !== undefined && req.body.unitCost !== null && req.body.unitCost !== '';
+  const hasTotal = req.body.totalCost !== undefined && req.body.totalCost !== null && req.body.totalCost !== '';
+  let unit = Number(entry.unitCost) || 0;
+  let total = Number(entry.totalCost) || 0;
+  if (hasUnit && hasTotal) {
+    unit = round2(req.body.unitCost);
+    total = round2(req.body.totalCost);
+  } else if (hasTotal) {
+    total = round2(req.body.totalCost);
+    unit = qty > 0 ? round2(total / qty) : 0;
+  } else if (hasUnit) {
+    unit = round2(req.body.unitCost);
+    total = round2(qty * unit);
+  } else {
+    total = round2(qty * unit);
+  }
+  if (Number.isNaN(unit) || unit < 0) return res.status(422).json({ message: 'Unit cost cannot be negative' });
+  if (Number.isNaN(total) || total < 0) return res.status(422).json({ message: 'Total cost cannot be negative' });
+
+  const sameProduct = String(entry.product) === String(product._id);
+  const totals = await coldTotals(product._id);
+  const remainingAdded = totals.addedQty - (sameProduct ? entry.quantity : 0);
+  const remainingCartons = totals.addedCartons - (sameProduct ? entry.cartons || 0 : 0);
+  if (remainingAdded + qty - totals.transferredQty < 0) {
+    return res.status(409).json({ message: 'Cannot reduce below the quantity already transferred to shop' });
+  }
+  if (remainingCartons + cartonCount - totals.transferredCartons < 0) {
+    return res.status(409).json({ message: 'Cannot reduce cartons below the amount already transferred to shop' });
+  }
+  if (!sameProduct) {
+    const oldTotals = await coldTotals(entry.product);
+    if (
+      oldTotals.addedQty - entry.quantity - oldTotals.transferredQty < 0 ||
+      oldTotals.addedCartons - (entry.cartons || 0) - oldTotals.transferredCartons < 0
+    ) {
+      return res.status(409).json({ message: 'Cannot move this entry because its stock was already transferred to shop' });
+    }
+  }
+
+  entry.product = product._id;
+  entry.productName = product.name;
+  entry.unit = product.unit || entry.unit || 'pcs';
+  entry.quantity = qty;
+  entry.cartons = cartonCount;
+  entry.unitCost = unit;
+  entry.totalCost = total;
+  if (req.body.supplier !== undefined) entry.supplier = req.body.supplier;
+  if (req.body.note !== undefined) entry.note = req.body.note;
+  if (req.body.date) entry.date = new Date(req.body.date);
+  await entry.save();
+
+  await writeAudit(req, {
+    action: 'COLD_STORAGE_UPDATE',
+    entity: 'ColdStorageEntry',
+    entityId: entry._id,
+    description: `Updated cold storage entry for ${entry.productName}`,
+    meta: { quantity: qty, cartons: cartonCount, totalCost: total },
+  });
+
+  res.json({ entry });
+});
+
+const deleteEntry = asyncHandler(async (req, res) => {
+  const entry = await ColdStorageEntry.findById(req.params.id);
+  if (!entry) return res.status(404).json({ message: 'Cold storage entry not found' });
+
+  const totals = await coldTotals(entry.product);
+  if (
+    totals.addedQty - entry.quantity - totals.transferredQty < 0 ||
+    totals.addedCartons - (entry.cartons || 0) - totals.transferredCartons < 0
+  ) {
+    return res.status(409).json({ message: 'Cannot delete this entry because its stock was already transferred to shop' });
+  }
+
+  await entry.deleteOne();
+  await writeAudit(req, {
+    action: 'COLD_STORAGE_DELETE',
+    entity: 'ColdStorageEntry',
+    entityId: entry._id,
+    description: `Deleted cold storage entry for ${entry.productName}`,
+    meta: { quantity: entry.quantity, cartons: entry.cartons, totalCost: entry.totalCost },
+  });
+
+  res.json({ message: 'Cold storage entry deleted' });
+});
+
 const listTransfers = asyncHandler(async (req, res) => {
   const { from, to, product, page = 1, limit = 100 } = req.query;
   const filter = {};
@@ -219,6 +352,9 @@ const createTransfer = asyncHandler(async (req, res) => {
       date: transferDate,
     });
 
+    transfer.stockEntry = stockEntry._id;
+    await transfer.save();
+
     if (transferCost > 0) {
       cashTransaction = await CashTransaction.create({
         type: 'out',
@@ -251,6 +387,169 @@ const createTransfer = asyncHandler(async (req, res) => {
   });
 
   res.status(201).json({ transfer, product, stockEntry, cashTransaction });
+});
+
+const updateTransfer = asyncHandler(async (req, res) => {
+  const transfer = await ColdStorageTransfer.findById(req.params.id);
+  if (!transfer) return res.status(404).json({ message: 'Transfer not found' });
+
+  const product = await Product.findById(transfer.product);
+  if (!product) return res.status(404).json({ message: 'Product not found' });
+
+  const qty = req.body.quantity !== undefined ? Number(req.body.quantity) : transfer.quantity;
+  const cartonCount = req.body.cartons !== undefined ? Number(req.body.cartons) || 0 : transfer.cartons || 0;
+  if (!qty || qty < 1) return res.status(422).json({ message: 'Quantity must be at least 1' });
+  if (cartonCount < 0) return res.status(422).json({ message: 'Cartons cannot be negative' });
+
+  const totals = await coldTotals(transfer.product);
+  const availableQty = totals.addedQty - (totals.transferredQty - transfer.quantity);
+  const availableCartons = totals.addedCartons - (totals.transferredCartons - (transfer.cartons || 0));
+  if (qty > availableQty) {
+    return res.status(409).json({ message: `Insufficient cold storage stock. Available: ${availableQty}` });
+  }
+  if (cartonCount > availableCartons) {
+    return res.status(409).json({ message: `Insufficient cartons in cold storage. Available: ${availableCartons}` });
+  }
+
+  const delta = qty - transfer.quantity;
+  const previousQty = product.stockQty || 0;
+  const previousCost = product.costPrice || 0;
+  const newStockQty = previousQty + delta;
+  if (newStockQty < 0) {
+    return res.status(409).json({
+      message: `Cannot reduce transfer because shop stock was already sold. Shop stock available: ${previousQty}`,
+    });
+  }
+
+  const oldUnitCost = transfer.unitCost || 0;
+  const newTotalCost = round2(qty * oldUnitCost);
+  const previousValue = previousQty * previousCost;
+  const newValue = previousValue + delta * oldUnitCost;
+  const newCostPrice = newStockQty > 0 ? round2(newValue / newStockQty) : previousCost;
+
+  const stockEntry = await findLinkedStockEntry(transfer);
+  const cashTransaction = stockEntry
+    ? await CashTransaction.findOne({ reference: stockEntry._id, referenceModel: 'StockEntry' })
+    : null;
+
+  const oldTransfer = { quantity: transfer.quantity, cartons: transfer.cartons, totalCost: transfer.totalCost, note: transfer.note, date: transfer.date };
+  const oldStockEntry = stockEntry
+    ? { quantity: stockEntry.quantity, totalCost: stockEntry.totalCost, note: stockEntry.note, date: stockEntry.date }
+    : null;
+  const oldCash = cashTransaction ? { amount: cashTransaction.amount, date: cashTransaction.date } : null;
+
+  const newDate = req.body.date ? new Date(req.body.date) : transfer.date;
+  const newNote = req.body.note !== undefined ? req.body.note : transfer.note;
+
+  try {
+    if (stockEntry) {
+      stockEntry.quantity = qty;
+      stockEntry.totalCost = newTotalCost;
+      stockEntry.date = newDate;
+      if (req.body.note !== undefined) stockEntry.note = newNote || 'Transferred from cold storage';
+      await stockEntry.save();
+    }
+    if (cashTransaction) {
+      cashTransaction.amount = newTotalCost;
+      cashTransaction.date = newDate;
+      cashTransaction.description = `Cold storage purchase: ${product.name} x ${qty}`;
+      await cashTransaction.save();
+    }
+    transfer.quantity = qty;
+    transfer.cartons = cartonCount;
+    transfer.totalCost = newTotalCost;
+    transfer.date = newDate;
+    if (req.body.note !== undefined) transfer.note = newNote;
+    await transfer.save();
+    product.stockQty = newStockQty;
+    product.costPrice = newCostPrice;
+    await product.save();
+  } catch (error) {
+    try {
+      if (stockEntry && oldStockEntry) {
+        stockEntry.quantity = oldStockEntry.quantity;
+        stockEntry.totalCost = oldStockEntry.totalCost;
+        stockEntry.note = oldStockEntry.note;
+        stockEntry.date = oldStockEntry.date;
+        await stockEntry.save();
+      }
+      if (cashTransaction && oldCash) {
+        cashTransaction.amount = oldCash.amount;
+        cashTransaction.date = oldCash.date;
+        await cashTransaction.save();
+      }
+      transfer.quantity = oldTransfer.quantity;
+      transfer.cartons = oldTransfer.cartons;
+      transfer.totalCost = oldTransfer.totalCost;
+      transfer.note = oldTransfer.note;
+      transfer.date = oldTransfer.date;
+      await transfer.save();
+      product.stockQty = previousQty;
+      product.costPrice = previousCost;
+      await product.save();
+    } catch (restoreError) {
+      // best-effort restore
+    }
+    throw error;
+  }
+
+  await writeAudit(req, {
+    action: 'COLD_STORAGE_TRANSFER_UPDATE',
+    entity: 'ColdStorageTransfer',
+    entityId: transfer._id,
+    description: `Updated transfer of ${qty} ${product.unit || 'pcs'} ${product.name} from cold storage`,
+    meta: { unitCost: oldUnitCost, totalCost: newTotalCost, cartons: cartonCount },
+  });
+
+  res.json({ transfer, product, stockEntry, cashTransaction });
+});
+
+const deleteTransfer = asyncHandler(async (req, res) => {
+  const transfer = await ColdStorageTransfer.findById(req.params.id);
+  if (!transfer) return res.status(404).json({ message: 'Transfer not found' });
+
+  const product = await Product.findById(transfer.product);
+  const previousQty = product?.stockQty || 0;
+  const previousCost = product?.costPrice || 0;
+
+  if (product) {
+    const newStockQty = previousQty - transfer.quantity;
+    if (newStockQty < 0) {
+      return res.status(409).json({
+        message: `Cannot delete transfer because shop stock was already sold. Shop stock available: ${previousQty}`,
+      });
+    }
+    const newValue = previousQty * previousCost - transfer.quantity * (transfer.unitCost || 0);
+    product.stockQty = newStockQty;
+    product.costPrice = newStockQty > 0 ? round2(newValue / newStockQty) : previousCost;
+    await product.save();
+  }
+
+  const stockEntry = await findLinkedStockEntry(transfer);
+  try {
+    if (stockEntry) {
+      await CashTransaction.deleteMany({ reference: stockEntry._id, referenceModel: 'StockEntry' });
+      await stockEntry.deleteOne();
+    }
+    await transfer.deleteOne();
+  } catch (error) {
+    if (product) {
+      product.stockQty = previousQty;
+      product.costPrice = previousCost;
+      await product.save();
+    }
+    throw error;
+  }
+
+  await writeAudit(req, {
+    action: 'COLD_STORAGE_TRANSFER_DELETE',
+    entity: 'ColdStorageTransfer',
+    entityId: transfer._id,
+    description: `Deleted transfer of ${transfer.quantity} ${transfer.unit || 'pcs'} ${transfer.productName} from cold storage`,
+    meta: { totalCost: transfer.totalCost, cartons: transfer.cartons },
+  });
+
+  res.json({ message: 'Transfer deleted' });
 });
 
 const monthlyReport = asyncHandler(async (req, res) => {
@@ -343,8 +642,12 @@ module.exports = {
   getStockList,
   listEntries,
   addEntry,
+  updateEntry,
+  deleteEntry,
   listTransfers,
   createTransfer,
+  updateTransfer,
+  deleteTransfer,
   monthlyReport,
   yearlyReport,
 };

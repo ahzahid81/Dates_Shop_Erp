@@ -9,6 +9,7 @@ const coldStorageTransferSchema = new mongoose.Schema(
     cartons: { type: Number, min: 0, default: 0 },
     unitCost: { type: Number, required: true, min: 0, default: 0 },
     totalCost: { type: Number, required: true, min: 0, default: 0 },
+    stockEntry: { type: mongoose.Schema.Types.ObjectId, ref: 'StockEntry', index: true },
     note: { type: String, trim: true, maxlength: 400 },
     date: { type: Date, required: true, index: true, default: Date.now },
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },

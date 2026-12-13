@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRightLeft, Boxes, PackagePlus, Plus, Snowflake, Wallet, Warehouse } from 'lucide-react';
+import { ArrowRightLeft, Boxes, Edit3, PackagePlus, Plus, Snowflake, Trash2, Wallet, Warehouse } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getErrorMessage } from '../lib/api';
 import { formatDate, formatMoney, formatNumber, monthInput, todayInput } from '../lib/format';
 import PageHeader from '../components/PageHeader';
 import PrintHeader from '../components/PrintHeader';
 import StatCard from '../components/StatCard';
+import Modal from '../components/Modal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { EmptyState, SkeletonRows } from '../components/States';
+
+const dateInput = (value) => {
+  const d = value ? new Date(value) : new Date();
+  const offset = d.getTimezoneOffset();
+  return new Date(d.getTime() - offset * 60000).toISOString().slice(0, 10);
+};
 
 const TABS = [
   { key: 'stock', label: 'Stock List' },
@@ -47,6 +55,11 @@ export default function ColdStorage() {
     note: '',
     date: todayInput(),
   });
+  const [entryEditId, setEntryEditId] = useState(null);
+  const [entryEditForm, setEntryEditForm] = useState(null);
+  const [transferEdit, setTransferEdit] = useState(null);
+  const [transferEditForm, setTransferEditForm] = useState(null);
+  const [confirm, setConfirm] = useState({ open: false, type: null, item: null, loading: false });
 
   const loadBase = async () => {
     try {
@@ -111,6 +124,11 @@ export default function ColdStorage() {
   const availableCartonsForTransfer = transferStock?.cartons || 0;
   const transferUnitPrice = transferStock?.unitCost || 0;
   const transferValue = (Number(transferForm.quantity) || 0) * transferUnitPrice;
+  const editTransferStock = transferEdit
+    ? stock.find((s) => String(s.product) === String(transferEdit.product?._id || transferEdit.product))
+    : null;
+  const editTransferMaxQty = (editTransferStock?.quantity || 0) + (transferEdit?.quantity || 0);
+  const editTransferMaxCartons = (editTransferStock?.cartons || 0) + (transferEdit?.cartons || 0);
 
   const round2 = (value) => Number(value.toFixed(2));
   const updateAddQuantity = (value) => {
@@ -183,6 +201,112 @@ export default function ColdStorage() {
       toast.error(getErrorMessage(error));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openEntryEdit = (entry) => {
+    setEntryEditId(entry._id);
+    setEntryEditForm({
+      product: String(entry.product?._id || entry.product),
+      quantity: String(entry.quantity),
+      cartons: String(entry.cartons || 0),
+      unitCost: String(entry.unitCost ?? ''),
+      totalCost: String(entry.totalCost ?? ''),
+      supplier: entry.supplier || '',
+      note: entry.note || '',
+      date: dateInput(entry.date),
+    });
+  };
+
+  const updateEntryEditQuantity = (value) => {
+    setEntryEditForm((f) => {
+      const qty = Number(value) || 0;
+      return { ...f, quantity: value, totalCost: qty > 0 ? String(round2(qty * (Number(f.unitCost) || 0))) : '' };
+    });
+  };
+  const updateEntryEditUnit = (value) => {
+    setEntryEditForm((f) => {
+      const qty = Number(f.quantity) || 0;
+      return { ...f, unitCost: value, totalCost: qty > 0 ? String(round2(qty * (Number(value) || 0))) : '' };
+    });
+  };
+  const updateEntryEditTotal = (value) => {
+    setEntryEditForm((f) => {
+      const qty = Number(f.quantity) || 0;
+      return { ...f, totalCost: value, unitCost: qty > 0 ? String(round2((Number(value) || 0) / qty)) : '' };
+    });
+  };
+
+  const submitEntryEdit = async (e) => {
+    e.preventDefault();
+    if (!entryEditId) return;
+    setSaving(true);
+    try {
+      await api.put(`/cold-storage/entries/${entryEditId}`, {
+        ...entryEditForm,
+        quantity: Number(entryEditForm.quantity),
+        cartons: Number(entryEditForm.cartons) || 0,
+        unitCost: Number(entryEditForm.unitCost) || 0,
+        totalCost: Number(entryEditForm.totalCost) || 0,
+      });
+      toast.success('Cold storage entry updated');
+      setEntryEditId(null);
+      setEntryEditForm(null);
+      await loadBase();
+      await Promise.all([loadMonthly(month), loadYearly(year)]);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openTransferEdit = (transfer) => {
+    setTransferEdit(transfer);
+    setTransferEditForm({
+      quantity: String(transfer.quantity),
+      cartons: String(transfer.cartons || 0),
+      note: transfer.note || '',
+      date: dateInput(transfer.date),
+    });
+  };
+
+  const submitTransferEdit = async (e) => {
+    e.preventDefault();
+    if (!transferEdit) return;
+    setSaving(true);
+    try {
+      await api.put(`/cold-storage/transfers/${transferEdit._id}`, {
+        ...transferEditForm,
+        quantity: Number(transferEditForm.quantity),
+        cartons: Number(transferEditForm.cartons) || 0,
+      });
+      toast.success('Transfer updated (shop stock and cash adjusted)');
+      setTransferEdit(null);
+      setTransferEditForm(null);
+      await loadBase();
+      await Promise.all([loadMonthly(month), loadYearly(year)]);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const askDelete = (type, item) => setConfirm({ open: true, type, item, loading: false });
+
+  const handleDelete = async () => {
+    setConfirm((prev) => ({ ...prev, loading: true }));
+    try {
+      const base = confirm.type === 'entry' ? '/cold-storage/entries' : '/cold-storage/transfers';
+      await api.delete(`${base}/${confirm.item._id}`);
+      toast.success(confirm.type === 'entry' ? 'Cold storage entry deleted' : 'Transfer deleted (shop stock and cash reversed)');
+      setConfirm({ open: false, type: null, item: null, loading: false });
+      await loadBase();
+      await Promise.all([loadMonthly(month), loadYearly(year)]);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setConfirm((prev) => ({ ...prev, loading: false }));
     }
   };
 
@@ -330,7 +454,7 @@ export default function ColdStorage() {
             {entries.length === 0 ? <EmptyState icon={PackagePlus} title="No entries yet" /> : (
               <div className="table-wrap">
                 <table className="table min-w-[640px]">
-                  <thead><tr><th>Date</th><th>Product</th><th className="text-right">Qty</th><th className="text-right">Cartons</th><th className="text-right">Total Cost</th><th>Supplier</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Product</th><th className="text-right">Qty</th><th className="text-right">Cartons</th><th className="text-right">Total Cost</th><th>Supplier</th><th className="text-right">Actions</th></tr></thead>
                   <tbody>
                     {entries.map((e) => (
                       <tr key={e._id}>
@@ -340,6 +464,16 @@ export default function ColdStorage() {
                         <td className="text-right">{formatNumber(e.cartons || 0)}</td>
                         <td className="text-right">{formatMoney(e.totalCost)}</td>
                         <td className="text-slate-500">{e.supplier || '-'}</td>
+                        <td>
+                          <div className="flex items-center justify-end gap-1">
+                            <button type="button" className="icon-btn" onClick={() => openEntryEdit(e)} title="Edit">
+                              <Edit3 className="h-4 w-4" />
+                            </button>
+                            <button type="button" className="icon-btn text-rose-500 hover:bg-rose-50 hover:text-rose-600" onClick={() => askDelete('entry', e)} title="Delete">
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -402,7 +536,7 @@ export default function ColdStorage() {
             {transfers.length === 0 ? <EmptyState icon={ArrowRightLeft} title="No transfers yet" /> : (
               <div className="table-wrap">
                 <table className="table min-w-[520px]">
-                  <thead><tr><th>Date</th><th>Product</th><th className="text-right">Qty</th><th className="text-right">Cartons</th><th className="text-right">Total Cost</th><th>By</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Product</th><th className="text-right">Qty</th><th className="text-right">Cartons</th><th className="text-right">Total Cost</th><th>By</th><th className="text-right">Actions</th></tr></thead>
                   <tbody>
                     {transfers.map((t) => (
                       <tr key={t._id}>
@@ -412,6 +546,16 @@ export default function ColdStorage() {
                         <td className="text-right">{formatNumber(t.cartons || 0)}</td>
                         <td className="text-right font-semibold text-slate-800">{formatMoney(t.totalCost || 0)}</td>
                         <td className="text-slate-500">{t.employee?.name || '-'}</td>
+                        <td>
+                          <div className="flex items-center justify-end gap-1">
+                            <button type="button" className="icon-btn" onClick={() => openTransferEdit(t)} title="Edit">
+                              <Edit3 className="h-4 w-4" />
+                            </button>
+                            <button type="button" className="icon-btn text-rose-500 hover:bg-rose-50 hover:text-rose-600" onClick={() => askDelete('transfer', t)} title="Delete">
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -480,6 +624,145 @@ export default function ColdStorage() {
           </div>
         </div>
       )}
+
+      <Modal
+        open={!!entryEditForm}
+        onClose={() => {
+          setEntryEditId(null);
+          setEntryEditForm(null);
+        }}
+        title="Edit Cold Storage Entry"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setEntryEditId(null);
+                setEntryEditForm(null);
+              }}
+            >
+              Cancel
+            </button>
+            <button type="submit" form="entry-edit-form" className="btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Save changes'}
+            </button>
+          </div>
+        }
+      >
+        {entryEditForm && (
+          <form id="entry-edit-form" onSubmit={submitEntryEdit} className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="label">Product</label>
+              <select
+                className="select"
+                value={entryEditForm.product}
+                onChange={(e) => setEntryEditForm((f) => ({ ...f, product: e.target.value }))}
+                required
+              >
+                <option value="">Select product</option>
+                {products.map((p) => (
+                  <option key={p._id} value={p._id}>{p.name} ({p.unit || 'pcs'})</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">Quantity</label>
+              <input type="number" min="1" className="input" value={entryEditForm.quantity} onChange={(e) => updateEntryEditQuantity(e.target.value)} required />
+            </div>
+            <div>
+              <label className="label">Cartons</label>
+              <input type="number" min="0" className="input" value={entryEditForm.cartons} onChange={(e) => setEntryEditForm((f) => ({ ...f, cartons: e.target.value }))} />
+            </div>
+            <div>
+              <label className="label">Cost price / unit</label>
+              <input type="number" min="0" step="0.01" className="input" value={entryEditForm.unitCost} onChange={(e) => updateEntryEditUnit(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Total cost</label>
+              <input type="number" min="0" step="0.01" className="input" value={entryEditForm.totalCost} onChange={(e) => updateEntryEditTotal(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Supplier</label>
+              <input className="input" value={entryEditForm.supplier} onChange={(e) => setEntryEditForm((f) => ({ ...f, supplier: e.target.value }))} />
+            </div>
+            <div>
+              <label className="label">Date</label>
+              <input type="date" className="input" value={entryEditForm.date} onChange={(e) => setEntryEditForm((f) => ({ ...f, date: e.target.value }))} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Description (optional)</label>
+              <input className="input" value={entryEditForm.note} onChange={(e) => setEntryEditForm((f) => ({ ...f, note: e.target.value }))} />
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!transferEditForm}
+        onClose={() => {
+          setTransferEdit(null);
+          setTransferEditForm(null);
+        }}
+        title="Edit Transfer"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setTransferEdit(null);
+                setTransferEditForm(null);
+              }}
+            >
+              Cancel
+            </button>
+            <button type="submit" form="transfer-edit-form" className="btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Save changes'}
+            </button>
+          </div>
+        }
+      >
+        {transferEditForm && transferEdit && (
+          <form id="transfer-edit-form" onSubmit={submitTransferEdit} className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+              Product: <strong>{transferEdit.productName}</strong> · Cold storage available: <strong>{formatNumber(editTransferMaxQty)} {transferEdit.unit || 'pcs'}</strong> · Cartons: <strong>{formatNumber(editTransferMaxCartons)}</strong>
+            </div>
+            <div>
+              <label className="label">Quantity</label>
+              <input type="number" min="1" max={editTransferMaxQty || undefined} className="input" value={transferEditForm.quantity} onChange={(e) => setTransferEditForm((f) => ({ ...f, quantity: e.target.value }))} required />
+            </div>
+            <div>
+              <label className="label">Cartons</label>
+              <input type="number" min="0" max={editTransferMaxCartons || undefined} className="input" value={transferEditForm.cartons} onChange={(e) => setTransferEditForm((f) => ({ ...f, cartons: e.target.value }))} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Date</label>
+              <input type="date" className="input" value={transferEditForm.date} onChange={(e) => setTransferEditForm((f) => ({ ...f, date: e.target.value }))} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Note</label>
+              <input className="input" value={transferEditForm.note} onChange={(e) => setTransferEditForm((f) => ({ ...f, note: e.target.value }))} />
+            </div>
+            <p className="sm:col-span-2 text-[11px] text-slate-400">
+              Shop stock, cost price, and the linked cash payment are adjusted automatically.
+            </p>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={confirm.open}
+        onClose={() => setConfirm({ open: false, type: null, item: null, loading: false })}
+        onConfirm={handleDelete}
+        loading={confirm.loading}
+        title="Delete"
+        message={
+          confirm.type === 'entry'
+            ? 'Delete this cold storage entry? This cannot be undone.'
+            : 'Delete this transfer? Shop stock and the linked cash payment will be reversed.'
+        }
+      />
     </div>
   );
 }

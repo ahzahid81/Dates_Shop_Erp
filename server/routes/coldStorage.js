@@ -4,8 +4,12 @@ const {
   getStockList,
   listEntries,
   addEntry,
+  updateEntry,
+  deleteEntry,
   listTransfers,
   createTransfer,
+  updateTransfer,
+  deleteTransfer,
   monthlyReport,
   yearlyReport,
 } = require('../controllers/coldStorageController');
@@ -27,6 +31,17 @@ router.post(
   validate,
   addEntry
 );
+router.put(
+  '/entries/:id',
+  body('product').optional().isMongoId().withMessage('Select a product'),
+  body('quantity').optional().isInt({ min: 1 }).withMessage('Quantity must be at least 1'),
+  body('cartons').optional().isInt({ min: 0 }).withMessage('Cartons must be a whole number'),
+  body('unitCost').optional().isFloat({ min: 0 }).withMessage('Unit cost must be valid'),
+  body('totalCost').optional().isFloat({ min: 0 }).withMessage('Total cost must be valid'),
+  validate,
+  updateEntry
+);
+router.delete('/entries/:id', deleteEntry);
 router.get('/transfers', listTransfers);
 router.post(
   '/transfers',
@@ -36,6 +51,14 @@ router.post(
   validate,
   createTransfer
 );
+router.put(
+  '/transfers/:id',
+  body('quantity').optional().isInt({ min: 1 }).withMessage('Quantity must be at least 1'),
+  body('cartons').optional().isInt({ min: 0 }).withMessage('Cartons must be a whole number'),
+  validate,
+  updateTransfer
+);
+router.delete('/transfers/:id', deleteTransfer);
 router.get('/reports/monthly', monthlyReport);
 router.get('/reports/yearly', yearlyReport);
 

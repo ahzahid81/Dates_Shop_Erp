@@ -6,6 +6,8 @@ const {
   createSale,
   collectPayment,
   voidSale,
+  updateSale,
+  deleteSale,
 } = require('../controllers/saleController');
 const { protect, authorize } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
@@ -36,5 +38,14 @@ router.post(
 );
 
 router.post('/:id/void', authorize('admin'), param('id').isMongoId(), validate, voidSale);
+router.put(
+  '/:id',
+  authorize('admin'),
+  param('id').isMongoId(),
+  body('customer.name').optional().trim().isLength({ min: 2 }).withMessage('Customer name is too short'),
+  validate,
+  updateSale
+);
+router.delete('/:id', authorize('admin'), param('id').isMongoId(), validate, deleteSale);
 
 module.exports = router;
