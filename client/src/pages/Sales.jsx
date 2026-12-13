@@ -239,8 +239,8 @@ export default function Sales() {
           />
         ) : (
           <>
-            <div className="table-wrap hidden lg:block">
-              <table className="table min-w-[900px]">
+            <div className="table-wrap">
+              <table className="table min-w-[820px]">
                 <thead>
                   <tr>
                     <th>{t('sales.invoiceNo')}</th>
@@ -328,54 +328,6 @@ export default function Sales() {
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            <div className="divide-y divide-slate-100 lg:hidden">
-              {sales.map((sale) => (
-                <div key={sale._id} className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <Link to={`/invoices/${sale._id}`} className="text-sm font-bold text-brand-700">
-                        {sale.invoiceNo}
-                      </Link>
-                      <p className="text-xs text-slate-500">{sale.customer?.name || t('sales.walkIn')}</p>
-                      <p className="text-[10px] text-slate-400">{formatDateTime(sale.date)} • {sale.employee?.name}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm font-extrabold text-slate-900">{formatMoney(sale.total)}</p>
-                      <StatusBadge status={sale.status} />
-                    </div>
-                  </div>
-                  <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
-                    <span>{t('invoices.paid')}: {formatMoney(sale.paidAmount)}</span>
-                    {sale.dueAmount > 0 && <span className="text-rose-600">{t('invoices.due')}: {formatMoney(sale.dueAmount)}</span>}
-                    <div className="no-print ml-auto flex gap-1">
-                      {sale.status === 'completed' && sale.dueAmount > 0 && (
-                        <button type="button" className="btn-secondary btn-sm" onClick={() => openPayment(sale)}>
-                          {t('sales.payment')}
-                        </button>
-                      )}
-                      <Link to={`/invoices/${sale._id}`} className="btn-secondary btn-sm">
-                        {t('common.view')}
-                      </Link>
-                      {isAdmin && (
-                        <>
-                          <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(sale)}>
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-danger btn-sm"
-                            onClick={() => setDeleteModal({ open: true, sale, loading: false })}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
             </div>
             <Pagination page={page} pages={pages} onPage={setPage} />
           </>
