@@ -127,6 +127,14 @@ export default function NewSale() {
 
   const removeItem = (id) => setCart((prev) => prev.filter((item) => item.product !== id));
 
+  const toggleCart = (product) => {
+    if (cart.some((item) => item.product === product._id)) {
+      removeItem(product._id);
+    } else {
+      addToCart(product);
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (cart.length === 0) {
@@ -259,12 +267,15 @@ export default function NewSale() {
                   <button
                     key={product._id}
                     type="button"
-                    onClick={() => addToCart(product)}
+                    onClick={() => toggleCart(product)}
                     disabled={disabled}
+                    aria-pressed={!!inCart}
                     className={`group relative flex flex-col rounded-2xl border p-3.5 text-left transition ${
                       disabled
                         ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60'
-                        : 'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-soft'
+                        : inCart
+                          ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/30'
+                          : 'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-soft'
                     }`}
                   >
                     {inCart && (
@@ -292,13 +303,13 @@ export default function NewSale() {
           ) : (
             <div className="card mt-3 overflow-hidden">
               <div className="table-wrap">
-                <table className="table min-w-[560px]">
+                <table className="table table-compact">
                   <thead>
                     <tr>
                       <th>{t('common.product')}</th>
-                      <th>{t('common.category')}</th>
+                      <th className="hidden md:table-cell">{t('common.category')}</th>
                       <th className="text-right">{t('common.price')}</th>
-                      <th className="text-right">{t('common.stock')}</th>
+                      <th className="hidden sm:table-cell text-right">{t('common.stock')}</th>
                       <th className="text-right">{t('common.actions')}</th>
                     </tr>
                   </thead>
@@ -308,33 +319,55 @@ export default function NewSale() {
                       const disabled = product.stockQty <= 0;
                       const low = product.stockQty <= product.lowStockThreshold;
                       return (
-                        <tr key={product._id}>
+                        <tr
+                          key={product._id}
+                          onClick={() => (!disabled || inCart) && toggleCart(product)}
+                          aria-pressed={!!inCart}
+                          className={`cursor-pointer ${inCart ? 'bg-brand-50/70' : ''} ${
+                            disabled && !inCart ? 'opacity-60' : ''
+                          }`}
+                        >
                           <td>
                             <p className="font-semibold text-slate-800">{product.name}</p>
-                            <p className="text-[11px] text-slate-400">{product.sku}</p>
+                            <p className="text-[11px] text-slate-400">
+                              {product.sku}
+                              <span className="sm:hidden">
+                                {' '}
+                                · {formatNumber(product.stockQty)} {product.unit}
+                              </span>
+                            </p>
                           </td>
-                          <td>
+                          <td className="hidden md:table-cell">
                             <span className="badge-slate">{product.category || '-'}</span>
                           </td>
-                          <td className="text-right font-semibold text-brand-700">{formatMoney(product.costPrice)}</td>
-                          <td className="text-right">
+                          <td className="whitespace-nowrap text-right font-semibold text-brand-700">
+                            {formatMoney(product.costPrice)}
+                          </td>
+                          <td className="hidden sm:table-cell text-right">
                             <span className={low ? 'badge-amber' : 'badge-green'}>
                               {formatNumber(product.stockQty)} {product.unit}
                             </span>
                           </td>
                           <td className="text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              {inCart && <span className="badge-blue">{inCart.quantity} in cart</span>}
-                              <button
-                                type="button"
-                                onClick={() => addToCart(product)}
-                                disabled={disabled}
-                                className="btn-primary btn-sm"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                Add
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleCart(product);
+                              }}
+                              disabled={disabled && !inCart}
+                              aria-pressed={!!inCart}
+                              className={`${inCart ? 'btn-secondary' : 'btn-primary'} btn-sm !px-2`}
+                              title={inCart ? 'Deselect' : 'Select'}
+                            >
+                              {inCart ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                              <span className="hidden sm:inline">{inCart ? 'Remove' : 'Add'}</span>
+                              {inCart && (
+                                <span className="rounded bg-brand-600 px-1 text-[10px] font-bold text-white">
+                                  {inCart.quantity}
+                                </span>
+                              )}
+                            </button>
                           </td>
                         </tr>
                       );
