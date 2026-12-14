@@ -22,7 +22,7 @@ router.post(
   '/',
   body('items').isArray({ min: 1 }).withMessage('Add at least one product'),
   body('items.*.product').isMongoId().withMessage('Invalid product'),
-  body('items.*.quantity').isInt({ min: 1 }).withMessage('Quantity must be at least 1'),
+  body('items.*.quantity').isFloat({ gt: 0 }).withMessage('Quantity must be greater than 0'),
   body('items.*.unitPrice').isFloat({ min: 0 }).withMessage('Selling price must be valid'),
   validate,
   createSale
