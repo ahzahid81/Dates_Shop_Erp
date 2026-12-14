@@ -92,11 +92,12 @@ export default function InvoiceView() {
 
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
+    iframe.style.left = '0';
+    iframe.style.top = '0';
+    iframe.style.width = '72mm';
     iframe.style.height = '0';
     iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
     iframe.setAttribute('aria-hidden', 'true');
     document.body.appendChild(iframe);
     const doc = iframe.contentWindow?.document;
@@ -108,11 +109,11 @@ export default function InvoiceView() {
     doc.open();
     doc.write(`<!doctype html><html><head><meta charset="utf-8" />
       <style>
-        @page { size: 72mm auto; margin: 0; }
-        html, body { margin: 0; padding: 0; background: #fff; color: #000; width: 72mm; }
+        @page { size: 72mm 10mm; margin: 0; }
+        html, body { margin: 0; padding: 0; background: #fff; color: #000; width: 72mm; height: auto; }
         body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.3; text-align: center; }
         * { box-sizing: border-box; }
-        .receipt { width: 72mm; padding: 1.5mm 1mm; }
+        .receipt { width: 72mm; padding: 1.5mm 1mm; margin: 0 auto; }
         .row { display: flex; justify-content: space-between; gap: 4px; text-align: left; }
         .row span:last-child { text-align: right; white-space: nowrap; }
         .name { font-weight: 600; word-break: break-word; text-align: center; }
@@ -121,22 +122,38 @@ export default function InvoiceView() {
         .total { margin-top: 1.5mm; border-top: 1px dashed #000; padding-top: 1.5mm; font-weight: 700; font-size: 12px; display: flex; justify-content: space-between; }
         .customer { margin-bottom: 1.5mm; border-bottom: 1px dashed #000; padding-bottom: 1.5mm; font-weight: 700; }
       </style>
-    </head><body><div class="receipt">
+    </head><body><div class="receipt" id="receipt">
       ${customer ? `<div class="customer">Customer: ${esc(customer)}</div>` : ''}
       ${itemsHtml}
       <div class="total"><span>Total</span><span>${esc(formatMoney(sale.total, false))}</span></div>
     </div></body></html>`);
     doc.close();
+
     const win = iframe.contentWindow;
     const cleanup = () => {
       if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
     };
-    win?.addEventListener('afterprint', cleanup, { once: true });
-    win?.focus();
-    setTimeout(() => {
+
+    const doPrint = () => {
+      try {
+        const receipt = doc.getElementById('receipt');
+        const pxToMm = 25.4 / 96;
+        const heightPx = Math.ceil((receipt?.getBoundingClientRect().height || doc.body.getBoundingClientRect().height) + 1);
+        const heightMm = Math.max(heightPx * pxToMm, 1);
+        const style = doc.createElement('style');
+        style.textContent = `@page { size: 72mm ${heightMm.toFixed(2)}mm; margin: 0; } html, body { height: ${heightMm.toFixed(2)}mm !important; overflow: hidden !important; }`;
+        doc.head.appendChild(style);
+        iframe.style.height = `${heightPx}px`;
+      } catch (_) {
+        // fall back to auto-sized content
+      }
+      win?.focus();
       win?.print();
       setTimeout(cleanup, 1000);
-    }, 250);
+    };
+
+    win?.addEventListener('afterprint', cleanup, { once: true });
+    setTimeout(doPrint, 150);
   };
 
   const handlePayment = async () => {
