@@ -41,16 +41,21 @@ export default function InvoiceView() {
     setDownloading(true);
     try {
       const { default: html2pdf } = await import('html2pdf.js');
+      const el = documentRef.current;
+      const widthMm = 80;
+      const pxToMm = 0.264583;
+      const contentHeightMm = el.getBoundingClientRect().height * pxToMm;
+      const heightMm = Math.max(contentHeightMm + 6, 60);
       await html2pdf()
         .set({
           margin: [2, 2, 2, 2],
           filename: `${sale.invoiceNo}.pdf`,
           image: { type: 'jpeg', quality: 0.98 },
           html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0 },
-          jsPDF: { unit: 'mm', format: [80, 300], orientation: 'portrait' },
+          jsPDF: { unit: 'mm', format: [widthMm, heightMm], orientation: 'portrait' },
           pagebreak: { mode: ['css', 'legacy'] },
         })
-        .from(documentRef.current)
+        .from(el)
         .save();
     } catch (error) {
       toast.error(getErrorMessage(error));
