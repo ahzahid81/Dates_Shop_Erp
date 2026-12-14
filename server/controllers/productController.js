@@ -1,4 +1,4 @@
-const Product = require('../models/Product');
+﻿const Product = require('../models/Product');
 const Sale = require('../models/Sale');
 const asyncHandler = require('../utils/asyncHandler');
 const { writeAudit } = require('../utils/audit');
@@ -41,11 +41,12 @@ const getProduct = asyncHandler(async (req, res) => {
 const createProduct = asyncHandler(async (req, res) => {
   const { name, sku, category, description, unit, costPrice, stockQty, lowStockThreshold } = req.body;
   const generatedSku = sku && String(sku).trim() ? String(sku).toUpperCase().trim() : await nextSku();
+  const normalizedCategory = normalizeCategory(category);
 
   const product = await Product.create({
     name,
     sku: generatedSku,
-    category,
+    category: normalizedCategory,
     description,
     unit,
     costPrice: Number(costPrice) || 0,
@@ -68,9 +69,12 @@ const updateProduct = asyncHandler(async (req, res) => {
   const product = await Product.findById(req.params.id);
   if (!product) return res.status(404).json({ message: 'Product not found' });
 
+  const previousName = product.name;
   const fields = ['name', 'category', 'description', 'unit', 'costPrice', 'lowStockThreshold', 'isActive'];
   fields.forEach((field) => {
-    if (req.body[field] !== undefined) product[field] = req.body[field];
+    if (req.body[field] !== undefined) {
+      product[field] = field === 'category' ? normalizeCategory(req.body[field]) : req.body[field];
+    }
   });
   if (req.body.sku) product.sku = String(req.body.sku).toUpperCase().trim();
   if (req.body.stockQty !== undefined && req.user.role === 'admin') {
@@ -78,6 +82,21 @@ const updateProduct = asyncHandler(async (req, res) => {
   }
 
   await product.save();
+
+  if (previousName !== product.name) {
+    const StockEntry = require('../models/StockEntry');
+    const ColdStorageEntry = require('../models/ColdStorageEntry');
+    const ColdStorageTransfer = require('../models/ColdStorageTransfer');
+    const Quotation = require('../models/Quotation');
+    await Promise.all([
+      Sale.updateMany({ 'items.product': product._id }, { $set: { 'items.$[i].name': product.name } }, { arrayFilters: [{ 'i.product': product._id }] }),
+      StockEntry.updateMany({ product: product._id }, { $set: { productName: product.name } }),
+      ColdStorageEntry.updateMany({ product: product._id }, { $set: { productName: product.name } }),
+      ColdStorageTransfer.updateMany({ product: product._id }, { $set: { productName: product.name } }),
+      Quotation.updateMany({ 'items.product': product._id }, { $set: { 'items.$[i].name': product.name } }, { arrayFilters: [{ 'i.product': product._id }] }),
+    ]);
+  }
+
   await writeAudit(req, {
     action: 'UPDATE',
     entity: 'Product',
@@ -117,7 +136,9 @@ const deleteProduct = asyncHandler(async (req, res) => {
 
 const productCategories = asyncHandler(async (req, res) => {
   const categories = await Product.distinct('category', { isActive: true });
-  res.json({ categories: categories.filter(Boolean).sort() });
+  const normalized = [...new Set(categories.map((c) => normalizeCategory(c)).filter(Boolean))];
+  const merged = [...new Set([...CANONICAL_CATEGORIES, ...normalized])];
+  res.json({ categories: merged });
 });
 
 module.exports = {
@@ -128,3 +149,8 @@ module.exports = {
   deleteProduct,
   productCategories,
 };
+
+
+
+
+

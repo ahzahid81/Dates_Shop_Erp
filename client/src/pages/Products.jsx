@@ -20,6 +20,24 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import StatCard from '../components/StatCard';
 import { EmptyState, SkeletonRows } from '../components/States';
 
+const PRODUCT_CATEGORIES = [
+  'Dates',
+  'Ajwa Dates',
+  'Medjool Dates',
+  'Safawi Dates',
+  'Sukkari Dates',
+  'Mabroom Dates',
+  'Amber Dates',
+  'Kalmi Dates',
+  'Dry Fruits',
+  'Nuts',
+  'Honey',
+  'Seeds',
+  'Spices',
+  'Gift Box',
+  'Other',
+];
+
 const EMPTY_FORM = {
   name: '',
   sku: '',
@@ -42,7 +60,7 @@ function ProductForm({ open, onClose, product, onSaved }) {
           ? {
               name: product.name || '',
               sku: product.sku || '',
-              category: product.category || 'General',
+              category: product.category || 'Dates',
               unit: product.unit || 'pcs',
               costPrice: product.costPrice ?? '',
               lowStockThreshold: product.lowStockThreshold ?? 5,
@@ -52,6 +70,12 @@ function ProductForm({ open, onClose, product, onSaved }) {
       );
     }
   }, [open, product]);
+
+  const categoryOptions = useMemo(() => {
+    const current = (form.category || '').trim();
+    if (!current) return PRODUCT_CATEGORIES;
+    return PRODUCT_CATEGORIES.includes(current) ? PRODUCT_CATEGORIES : [current, ...PRODUCT_CATEGORIES];
+  }, [form.category]);
 
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
 
@@ -109,7 +133,13 @@ function ProductForm({ open, onClose, product, onSaved }) {
         </div>
         <div>
           <label className="label">{t('products.category')}</label>
-          <input className="input" value={form.category} onChange={set('category')} required />
+          <select className="select" value={form.category} onChange={set('category')} required>
+            {categoryOptions.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
         </div>
         <div>
           <label className="label">{t('products.unit')}</label>

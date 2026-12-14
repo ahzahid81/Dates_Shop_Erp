@@ -1,10 +1,10 @@
-const mongoose = require('mongoose');
+﻿const mongoose = require('mongoose');
 
 const productSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 150, index: true },
     sku: { type: String, required: true, unique: true, uppercase: true, trim: true },
-    category: { type: String, trim: true, default: 'General', index: true },
+    category: { type: String, trim: true, default: 'Other', index: true },
     description: { type: String, trim: true, maxlength: 500 },
     unit: { type: String, trim: true, default: 'pcs' },
     costPrice: { type: Number, required: true, min: 0, default: 0 },
@@ -18,3 +18,4 @@ const productSchema = new mongoose.Schema(
 productSchema.index({ name: 'text', category: 'text', sku: 'text' });
 
 module.exports = mongoose.model('Product', productSchema);
+

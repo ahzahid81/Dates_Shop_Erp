@@ -1,4 +1,4 @@
-require('dotenv').config();
+﻿require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 const User = require('./models/User');
@@ -17,7 +17,7 @@ const SAMPLE_PRODUCTS = [
   { name: 'Pistachios', category: 'Dry Fruits', unit: 'pcs', costPrice: 1500, stockQty: 15, threshold: 5 },
   { name: 'Date Gift Box (Large)', category: 'Gift Box', unit: 'box', costPrice: 1800, stockQty: 12, threshold: 5 },
   { name: 'Date Gift Box (Small)', category: 'Gift Box', unit: 'box', costPrice: 950, stockQty: 18, threshold: 5 },
-  { name: 'Honey 500g', category: 'Others', unit: 'jar', costPrice: 550, stockQty: 22, threshold: 5 },
+  { name: 'Honey 500g', category: 'Other', unit: 'jar', costPrice: 550, stockQty: 22, threshold: 5 },
 ];
 
 const seed = async () => {
@@ -109,3 +109,4 @@ seed().catch(async (error) => {
   await mongoose.disconnect().catch(() => {});
   process.exit(1);
 });
+
