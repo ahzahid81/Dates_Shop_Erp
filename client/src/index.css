@@ -383,7 +383,7 @@
     line-height: inherit !important;
   }
 
-  /* POS mode: print only the receipt, sized exactly to content (no blank tail). */
+  /* POS mode: print only the receipt (fallback). */
   body.print-pos-receipt * {
     visibility: hidden !important;
   }
@@ -398,7 +398,7 @@
   }
 
   @page {
-    size: 72mm auto;
-    margin: 0;
+    size: A4;
+    margin: 12mm;
   }
 }
