@@ -69,8 +69,27 @@ export default function InvoiceView() {
   };
 
   const handlePrint = () => {
-    if (!documentRef.current) return;
-    const content = documentRef.current.innerHTML;
+    if (!sale) return;
+    const esc = (v) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const customer = sale.customer?.name?.trim();
+    const itemsHtml = sale.items
+      .map(
+        (item) => `
+        <div class="item">
+          <div class="name">${esc(item.name)}</div>
+          <div class="row">
+            <span>${esc(formatNumber(item.quantity))} x ${esc(formatMoney(item.unitPrice, false))}</span>
+            <span>${esc(formatMoney(item.lineTotal, false))}</span>
+          </div>
+        </div>`
+      )
+      .join('');
+
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
     iframe.style.right = '0';
@@ -78,6 +97,7 @@ export default function InvoiceView() {
     iframe.style.width = '0';
     iframe.style.height = '0';
     iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
     document.body.appendChild(iframe);
     const doc = iframe.contentWindow?.document;
     if (!doc) {
@@ -92,24 +112,30 @@ export default function InvoiceView() {
         html, body { margin: 0; padding: 0; background: #fff; color: #000; width: 72mm; }
         body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.3; text-align: center; }
         * { box-sizing: border-box; }
-        .receipt { width: 72mm; padding: 2mm 1.5mm; }
-        p { margin: 0; }
-        .row { display: flex; justify-content: space-between; gap: 4px; }
-        .name { font-weight: 600; word-break: break-word; }
-        .item { border-bottom: 1px dashed #999; padding: 2px 0; }
+        .receipt { width: 72mm; padding: 1.5mm 1mm; }
+        .row { display: flex; justify-content: space-between; gap: 4px; text-align: left; }
+        .row span:last-child { text-align: right; white-space: nowrap; }
+        .name { font-weight: 600; word-break: break-word; text-align: center; }
+        .item { padding: 1mm 0; border-bottom: 1px dashed #999; }
         .item:last-child { border-bottom: 0; }
-        .total { margin-top: 4px; border-top: 1px dashed #000; padding-top: 4px; font-weight: 700; font-size: 12px; }
-        .customer { margin-bottom: 4px; border-bottom: 1px dashed #000; padding-bottom: 4px; font-weight: 700; }
+        .total { margin-top: 1.5mm; border-top: 1px dashed #000; padding-top: 1.5mm; font-weight: 700; font-size: 12px; display: flex; justify-content: space-between; }
+        .customer { margin-bottom: 1.5mm; border-bottom: 1px dashed #000; padding-bottom: 1.5mm; font-weight: 700; }
       </style>
-    </head><body><div class="receipt">${content}</div></body></html>`);
+    </head><body><div class="receipt">
+      ${customer ? `<div class="customer">Customer: ${esc(customer)}</div>` : ''}
+      ${itemsHtml}
+      <div class="total"><span>Total</span><span>${esc(formatMoney(sale.total, false))}</span></div>
+    </div></body></html>`);
     doc.close();
     const win = iframe.contentWindow;
+    const cleanup = () => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    };
+    win?.addEventListener('afterprint', cleanup, { once: true });
     win?.focus();
     setTimeout(() => {
       win?.print();
-      setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 500);
+      setTimeout(cleanup, 1000);
     }, 250);
   };
 
