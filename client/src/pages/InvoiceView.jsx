@@ -36,6 +36,11 @@ export default function InvoiceView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  useEffect(() => {
+    document.body.classList.add('print-pos-receipt');
+    return () => document.body.classList.remove('print-pos-receipt');
+  }, []);
+
   const handleDownload = async () => {
     if (!documentRef.current || !sale) return;
     setDownloading(true);
@@ -51,7 +56,7 @@ export default function InvoiceView() {
           filename: `${sale.invoiceNo}.pdf`,
           image: { type: 'jpeg', quality: 0.98 },
           html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0, width: Math.ceil(rect.width), height: Math.ceil(rect.height) },
-          jsPDF: { unit: 'mm', format: [80, heightMm], orientation: 'portrait' },
+          jsPDF: { unit: 'mm', format: [72, heightMm], orientation: 'portrait' },
           pagebreak: { mode: ['avoid-all'] },
         })
         .from(el)
@@ -127,9 +132,9 @@ export default function InvoiceView() {
 
       <div
         ref={documentRef}
-        className="print-area pos-receipt mx-auto w-[80mm] max-w-[80mm] bg-white text-black"
+        className="print-area pos-receipt mx-auto w-[72mm] max-w-[72mm] bg-white text-black text-center"
       >
-        <div className="px-2 py-2 font-mono text-[12px] leading-5">
+        <div className="px-1 py-2 font-mono text-[12px] leading-5">
           {hasCustomer && (
             <div className="mb-2 border-b border-dashed border-black pb-2">
               <p className="font-bold">Customer: {sale.customer.name}</p>
