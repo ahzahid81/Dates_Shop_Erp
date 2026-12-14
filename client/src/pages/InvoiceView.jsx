@@ -42,18 +42,17 @@ export default function InvoiceView() {
     try {
       const { default: html2pdf } = await import('html2pdf.js');
       const el = documentRef.current;
-      const widthMm = 80;
-      const pxToMm = 0.264583;
-      const contentHeightMm = el.getBoundingClientRect().height * pxToMm;
-      const heightMm = Math.max(contentHeightMm + 6, 60);
+      const rect = el.getBoundingClientRect();
+      const pxToMm = 25.4 / 96;
+      const heightMm = Math.max(rect.height * pxToMm, 1);
       await html2pdf()
         .set({
-          margin: [2, 2, 2, 2],
+          margin: 0,
           filename: `${sale.invoiceNo}.pdf`,
           image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0 },
-          jsPDF: { unit: 'mm', format: [widthMm, heightMm], orientation: 'portrait' },
-          pagebreak: { mode: ['css', 'legacy'] },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0, width: Math.ceil(rect.width), height: Math.ceil(rect.height) },
+          jsPDF: { unit: 'mm', format: [80, heightMm], orientation: 'portrait' },
+          pagebreak: { mode: ['avoid-all'] },
         })
         .from(el)
         .save();
@@ -128,9 +127,9 @@ export default function InvoiceView() {
 
       <div
         ref={documentRef}
-        className="print-area pos-receipt mx-auto max-w-[80mm] overflow-hidden bg-white text-black"
+        className="print-area pos-receipt mx-auto w-[80mm] max-w-[80mm] bg-white text-black"
       >
-        <div className="px-2 py-3 font-mono text-[12px] leading-5">
+        <div className="px-2 py-2 font-mono text-[12px] leading-5">
           {hasCustomer && (
             <div className="mb-2 border-b border-dashed border-black pb-2">
               <p className="font-bold">Customer: {sale.customer.name}</p>
