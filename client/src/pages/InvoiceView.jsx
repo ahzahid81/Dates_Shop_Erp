@@ -68,6 +68,51 @@ export default function InvoiceView() {
     }
   };
 
+  const handlePrint = () => {
+    if (!documentRef.current) return;
+    const content = documentRef.current.innerHTML;
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (!doc) {
+      document.body.removeChild(iframe);
+      window.print();
+      return;
+    }
+    doc.open();
+    doc.write(`<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        @page { size: 72mm auto; margin: 0; }
+        html, body { margin: 0; padding: 0; background: #fff; color: #000; width: 72mm; }
+        body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.3; text-align: center; }
+        * { box-sizing: border-box; }
+        .receipt { width: 72mm; padding: 2mm 1.5mm; }
+        p { margin: 0; }
+        .row { display: flex; justify-content: space-between; gap: 4px; }
+        .name { font-weight: 600; word-break: break-word; }
+        .item { border-bottom: 1px dashed #999; padding: 2px 0; }
+        .item:last-child { border-bottom: 0; }
+        .total { margin-top: 4px; border-top: 1px dashed #000; padding-top: 4px; font-weight: 700; font-size: 12px; }
+        .customer { margin-bottom: 4px; border-bottom: 1px dashed #000; padding-bottom: 4px; font-weight: 700; }
+      </style>
+    </head><body><div class="receipt">${content}</div></body></html>`);
+    doc.close();
+    const win = iframe.contentWindow;
+    win?.focus();
+    setTimeout(() => {
+      win?.print();
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      }, 500);
+    }, 250);
+  };
+
   const handlePayment = async () => {
     setPayment((prev) => ({ ...prev, saving: true }));
     try {
@@ -111,7 +156,7 @@ export default function InvoiceView() {
                   {t('sales.collectPayment')}
                 </button>
               )}
-              <button type="button" className="btn-secondary" onClick={() => window.print()}>
+              <button type="button" className="btn-secondary" onClick={handlePrint}>
                 <Printer className="h-4 w-4" />
                 {t('invoices.print')}
               </button>
