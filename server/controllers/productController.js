@@ -4,6 +4,31 @@ const asyncHandler = require('../utils/asyncHandler');
 const { writeAudit } = require('../utils/audit');
 const { nextSku } = require('../utils/sequence');
 
+const CANONICAL_CATEGORIES = [
+  'Dates',
+  'Ajwa Dates',
+  'Medjool Dates',
+  'Safawi Dates',
+  'Sukkari Dates',
+  'Mabroom Dates',
+  'Amber Dates',
+  'Kalmi Dates',
+  'Dry Fruits',
+  'Nuts',
+  'Honey',
+  'Seeds',
+  'Spices',
+  'Gift Box',
+  'Other',
+];
+
+const normalizeCategory = (value) => {
+  const raw = String(value || '').trim().replace(/\s+/g, ' ');
+  if (!raw) return 'Other';
+  const match = CANONICAL_CATEGORIES.find((c) => c.toLowerCase() === raw.toLowerCase());
+  return match || raw;
+};
+
 const listProducts = asyncHandler(async (req, res) => {
   const { search, category, lowStock, page = 1, limit = 100, includeInactive } = req.query;
   const filter = {};
